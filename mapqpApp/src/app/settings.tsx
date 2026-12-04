@@ -26,7 +26,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import * as SecureStore from "expo-secure-store";
-import * as Speech from "expo-speech";
+import { stopManagedSpeech } from "../utils/managed-speech";
 import { File, Paths } from "expo-file-system";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useSettings, type AccessibilityPreference } from "../context/settings-context";
@@ -63,7 +63,7 @@ export default function SettingsPage() {
   useAuthGuard();
   useFocusEffect(
     useCallback(() => {
-      Speech.stop();
+      void stopManagedSpeech();
     }, [])
   );
 
@@ -121,7 +121,7 @@ export default function SettingsPage() {
   }, [navigationMode, settingsLoaded]);
 
   const changeNavigationMode = (mode: "standard" | "accessibility") => {
-    Speech.stop();
+    void stopManagedSpeech();
     setNavigationMode(mode);
     const state = navigation.getState();
     if (!state) return;
@@ -141,14 +141,14 @@ export default function SettingsPage() {
   const { from } = useLocalSearchParams<{ from?: string }>();
 
   const handleBackFromSettings = () => {
-    Speech.stop();
+    void stopManagedSpeech();
     // The root coordinator applies the selected mode after this pop completes,
     // using the same path as iOS swipe-back and Android hardware back.
     router.back();
   };
 
   const returnToLandingPage = () => {
-    Speech.stop();
+    void stopManagedSpeech();
     setHasSelectedMode(false);
     router.replace("/landing-page");
   };
@@ -175,7 +175,7 @@ export default function SettingsPage() {
           onPress: () => {
             void (async () => {
               try {
-                Speech.stop();
+                void stopManagedSpeech();
                 await Promise.all(
                   KEYS_TO_DELETE.map((key) => SecureStore.deleteItemAsync(key))
                 );

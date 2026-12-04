@@ -2,7 +2,7 @@ import type { SpeechOptions } from "expo-speech";
 import { AccessibilityInfo, Platform } from "react-native";
 
 type SpeechEngine = {
-  speak: (text: string, options: SpeechOptions) => void;
+  speak: (text: string, options: SpeechOptions, manageAudio?: boolean) => void;
   stop: () => Promise<void>;
 };
 export type PoliteAnnouncement = { text: string; revision: number };
@@ -195,7 +195,7 @@ export class NavigationSpeech {
             ...(this.voice ? { voice: this.voice } : { language: "en-US" }),
             ...(Platform.OS === "ios" ? { useApplicationAudioSession: !this.manageAudio } : {}),
             onDone: finish, onStopped: finish, onError: finish,
-          });
+          }, this.manageAudio);
         }
       } catch (error) {
         console.warn("Unable to start navigation speech", error);

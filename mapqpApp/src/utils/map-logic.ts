@@ -5,7 +5,7 @@ import { useSettings } from "@/context/settings-context";
 import * as SecureStore from "expo-secure-store";
 import * as Haptics from "expo-haptics";
 import * as Location from "expo-location";
-import * as Speech from "expo-speech";
+import { managedSpeechEngine } from "./managed-speech";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Alert, AppState, Platform, Vibration } from "react-native";
 import { getMotionHeading, getRelaxedRoutingPreferences, getRoutingPreferences, routeBetween, WalkingRoute, RoutingPreferences } from "./routing";
@@ -282,7 +282,7 @@ export function useMapNavigation(buildings: Building[]) {
   const [speechListening, setSpeechListening] = useState(false);
   const [politeAnnouncement, setPoliteAnnouncement] = useState({ text: "", revision: 0 });
   const speechRef = useRef<NavigationSpeech | null>(null);
-  if (!speechRef.current) speechRef.current = new NavigationSpeech(Speech, (text) => {
+  if (!speechRef.current) speechRef.current = new NavigationSpeech(managedSpeechEngine, (text) => {
     setPoliteAnnouncement((previous) => ({ text, revision: previous.revision + 1 }));
   });
   const navigationSpeech = speechRef.current;

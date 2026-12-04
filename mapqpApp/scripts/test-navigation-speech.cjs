@@ -161,7 +161,7 @@ function navigationHarness({ mode = 'standard', reader = false, routing, alert, 
     '@/context/settings-context': { useSettings: () => ({ batterySaverEnabled: saver, repeatGuidanceEnabled: true, repeatGuidanceSeconds: 9, guidanceDistance: 25, guidanceRate: 1, guidanceVolume: 1, arrivalSpeech: true, arrivalVibration: true, turnVibration: true, rerouteVibration: false, ...preferences, distanceUnits: 'metric', directionStyle: 'natural', navigationMode: mode, deviceAccessibility: { screenReaderEnabled: reader, detectionStatus: { screenReaderEnabled: "available" } } }) },
     // Kept as a trap if a VoiceOver-specific speech branch is reintroduced.
     '@/hooks/use-device-accessibility': { useDeviceAccessibility: () => ({ screenReaderEnabled: reader }) },
-    'expo-speech': h.engine,
+    './managed-speech': { managedSpeechEngine: h.engine },
     'expo-secure-store': { getItemAsync: async () => null, setItemAsync: async () => {} },
     'expo-haptics': { impactAsync: async () => { haptics.push('vibrate'); }, ImpactFeedbackStyle: { Medium: 'Medium' } },
     'expo-location': {
