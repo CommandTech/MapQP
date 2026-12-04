@@ -23,7 +23,7 @@ for (const platform of ['android', 'ios']) {
     const { NavigationSpeech } = load('src/utils/navigation-speech.ts', {
       'react-native': { Platform: { OS: platform }, AccessibilityInfo: {} },
     });
-    const speech = new NavigationSpeech({ speak: (text, options) => spoken.push({ text, options }), stop: async () => {} });
+    const speech = new NavigationSpeech({ speak: (text, options, manageAudio) => spoken.push({ text, options, manageAudio }), stop: async () => {} });
     speech.setMode('tts'); speech.setEnabled(true);
     speech.setVoiceSettings(1.4, 0.6, 'test-voice', true);
     assert.equal(speech.request('Turn left', 'maneuver'), true);
@@ -31,11 +31,13 @@ for (const platform of ['android', 'ios']) {
     assert.equal(spoken[0].options.voice, 'test-voice');
     assert.equal(spoken[0].options.rate, 1.4);
     assert.equal(spoken[0].options.volume, 0.6);
+    assert.equal(spoken[0].manageAudio, true);
     assert.equal(spoken[0].options.useApplicationAudioSession, platform === 'ios' ? false : undefined);
     spoken[0].options.onDone();
     speech.setVoiceSettings(0.8, 1, 'second-voice', false);
     speech.request('Turn right', 'maneuver'); await drain();
     assert.equal(spoken[1].options.voice, 'second-voice');
+    assert.equal(spoken[1].manageAudio, false);
     assert.equal(spoken[1].options.useApplicationAudioSession, platform === 'ios' ? true : undefined);
   });
 }

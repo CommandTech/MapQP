@@ -1,5 +1,6 @@
 import MaterialCommunityIcons from "@expo/vector-icons/MaterialCommunityIcons";
 import * as Speech from "expo-speech";
+import { androidSpeechAudioAvailable, speakManaged, stopManagedSpeech } from "../../utils/managed-speech";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Switch, Text, TouchableOpacity, View } from "react-native";
 import { useSettings } from "../../context/settings-context";
@@ -58,7 +59,7 @@ export function PersonalizationSettings() {
         setOtherVoiceIds(items.filter((voice) => !/^en[-_]us(?:[-_]|$)/i.test(voice.language)).map((voice) => voice.identifier));
       }
     }).catch(() => { if (active) setVoiceError(true); });
-    return () => { active = false; previewRevision.current++; void Speech.stop(); };
+    return () => { active = false; previewRevision.current++; void stopManagedSpeech(); };
   }, []);
   useEffect(() => {
     if (settings.settingsLoaded && settings.settingsReadSucceeded && otherVoiceIds.includes(settings.guidanceVoice)) {
@@ -117,13 +118,13 @@ export function PersonalizationSettings() {
   </View>;
   const previewVoice = (identifier: string) => {
     const revision = ++previewRevision.current;
-    void Speech.stop().then(() => {
+    void stopManagedSpeech().then(() => {
       if (revision !== previewRevision.current) return;
-      Speech.speak("Your navigation voice is ready.", {
+      speakManaged("Your navigation voice is ready.", {
         rate: settings.guidanceRate, volume: settings.guidanceVolume,
         ...(identifier ? { voice: identifier } : { language: "en-US" }),
         ...(Platform.OS === "ios" ? { useApplicationAudioSession: !settings.manageSpeechAudio } : {}),
-      });
+      }, settings.manageSpeechAudio);
     }).catch((error) => console.warn("Unable to preview voice", error));
   };
   const chooseVoice = (identifier: string) => {
@@ -133,6 +134,9 @@ export function PersonalizationSettings() {
   };
   return <View style={{ gap: 8 }}>
     {row("Keep screen awake", settings.keepScreenAwake, settings.setKeepScreenAwake, "Keeps the screen on while navigation is open. Battery Saver takes priority.")}
+    {(Platform.OS === "ios" || Platform.OS === "android") && (Platform.OS !== "android" || androidSpeechAudioAvailable
+      ? row("Pause other audio during speech", settings.manageSpeechAudio, settings.setManageSpeechAudio)
+      : <View style={sectionStyle}><Text style={[textStyle, labelStyle]} accessibilityHint="Rebuild the app to enable this option on Android.">Pause other audio during speech</Text></View>)}
     <View style={sectionStyle}>
       <Text style={[textStyle, labelStyle]}>Arrival alert</Text>
       <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
@@ -161,7 +165,6 @@ export function PersonalizationSettings() {
       </View>
       <Text style={[textStyle, detailStyle]}>Applies while navigation is open.</Text>
     </View>
-    {Platform.OS === "ios" && row("Manage other audio during speech", settings.manageSpeechAudio, settings.setManageSpeechAudio, "Lets iOS manage mixing and interruptions during MapQP speech.")}
     <View style={{ gap: 8, paddingHorizontal: accessible ? 16 : 0 }}>
       <Text style={[textStyle, labelStyle]}>Navigation voice</Text>
       <TouchableOpacity accessibilityRole="button" accessibilityLabel={`Navigation voice: ${selectedVoice || !settings.guidanceVoice ? displayVoice(settings.guidanceVoice) : "Saved voice unavailable"}`}

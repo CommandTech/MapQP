@@ -1,6 +1,6 @@
 {
   "platforms": ["android"],
   "android": {
-    "modules": ["expo.modules.navigationnotification.NavigationNotificationModule"]
+    "modules": ["expo.modules.navigationnotification.NavigationNotificationModule", "expo.modules.navigationnotification.SpeechAudioFocusModule"]
   }
 }
