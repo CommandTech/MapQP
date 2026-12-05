@@ -25,8 +25,8 @@ const ROWS: Control[][] = [
   ],
 ];
 
-export default function MapControls({ accessibilityMode = false, camera, onCommand }: {
-  accessibilityMode?: boolean; camera: CameraState; onCommand: (action: CameraAction) => void;
+export default function MapControls({ accessibilityMode = false, manualIndoor = false, camera, onCommand }: {
+  accessibilityMode?: boolean; manualIndoor?: boolean; camera: CameraState; onCommand: (action: CameraAction) => void;
 }) {
   const vision = useColorVisionPalette();
   const legacyStyles = useColorVisionStyles(baseStyles);
@@ -43,9 +43,9 @@ export default function MapControls({ accessibilityMode = false, camera, onComma
         return <TouchableOpacity key={action} accessible activeOpacity={theme.dark ? 0.9 : undefined}
           style={[styles.button, disabled && styles.disabled, disabled && (presentation.dark || vision.monochrome) && { borderStyle: "dashed" }]} disabled={disabled}
           accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
-          accessibilityHint={action.startsWith("pan-")
-            ? "Moves the view in this screen direction. Your location continues updating."
-            : "Changes map zoom by one level. Your location continues updating."}
+          accessibilityHint={`${action.startsWith("pan-")
+            ? "Moves the view in this screen direction."
+            : "Changes map zoom by one level."}${manualIndoor ? "" : " Your location continues updating."}`}
           onPress={() => { if (!disabled) onCommand(action); }}>
           <MaterialCommunityIcons name={icon} size={28} color={presentation.dark
             ? disabled ? presentation.controls.disabledIcon : presentation.controls.icon

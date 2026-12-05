@@ -4,6 +4,8 @@ export type DirectionStep = {
   instruction: string;
   pointIndex: number;
   turnDegrees?: number;
+  // For a combined journey's outdoor leg, the final step ends at an entrance, not the destination.
+  arrivalLabel?: string;
 };
 
 function deg2rad(deg: number): number {
@@ -38,6 +40,7 @@ function closestGeometryIndex(geometry: [number, number][], point: [number, numb
 }
 
 export function formatDirectionInstruction(step: DirectionStep, style: "natural" | "degrees"): string {
+  if (step.instruction === "Arrive at destination" && step.arrivalLabel) return `Arrive at ${step.arrivalLabel}`;
   if (style === "natural" || step.turnDegrees === undefined || step.instruction === "Arrive at destination") {
     return step.instruction;
   }

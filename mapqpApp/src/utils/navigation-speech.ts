@@ -8,7 +8,10 @@ type SpeechEngine = {
 export type PoliteAnnouncement = { text: string; revision: number };
 export type SpeechMode = "tts" | "screen-reader" | null;
 type PromptKind = "startup" | "maneuver" | "urgent" | "arrival" | "optional" | "feedback";
-type Prompt = { text: string; kind: PromptKind; expires: number; valid: () => boolean };
+type Prompt = { id: number; text: string; kind: PromptKind; expires: number; valid: () => boolean };
+type SpeechObservation = { id: number; text: string; kind: PromptKind; mode: SpeechMode;
+  event: "queued" | "accepted" | "dispatch" | "playback-start" | "playback-done" | "playback-stopped" | "playback-error" };
+let promptSequence = 0;
 
 // One owner, one active utterance and at most one pending prompt. Native
 // screen-reader speech has no portable completion/cancel API: never build an OS
@@ -42,7 +45,12 @@ export class NavigationSpeech {
   constructor(
     private readonly engine: SpeechEngine,
     private readonly politeAnnouncement: (text: string) => void = () => {},
+    private readonly observe?: (observation: SpeechObservation) => void,
   ) {}
+
+  private report(prompt: Prompt, event: SpeechObservation["event"], mode = this.mode) {
+    this.observe?.({ id: prompt.id, text: prompt.text, kind: prompt.kind, mode, event });
+  }
 
   async readyForFocusGuidance(): Promise<boolean> {
     await NavigationSpeech.stopBarrier;
@@ -131,24 +139,27 @@ export class NavigationSpeech {
     // Only explicit command feedback is held, in the existing single pending slot.
     if (this.mode === null || this.listening) {
       if (kind !== "feedback") return false;
-      this.pending = { text, kind, expires: Date.now() + 8000, valid };
+      this.pending = { id: ++promptSequence, text, kind, expires: Date.now() + 8000, valid };
+      this.report(this.pending, "queued");
       return true;
     }
     if (kind === "optional" && this.mode === "screen-reader" && Date.now() - this.lastAnnouncementAt < 2000) return false;
     if (this.active?.text === text || this.pending?.text === text) return true;
-    const prompt = { text, kind, expires: Date.now() + 8000, valid };
+    const prompt = { id: ++promptSequence, text, kind, expires: Date.now() + 8000, valid };
     if (this.active) {
       if (kind === "optional") return false;
       if (this.active.kind === "arrival" && kind !== "arrival") return false;
       if (kind !== "urgent" && kind !== "arrival" && this.active.kind !== "optional") {
         if (this.pending?.kind === "arrival") return false;
         this.pending = prompt;
+        this.report(prompt, "queued");
         return true;
       }
       // Urgent turns/arrival preempt outdated TTS. Keep command context intact.
       this.interrupt();
     }
     if (kind === "urgent" || kind === "arrival") this.politeAnnouncement("");
+    this.report(prompt, "accepted");
     this.begin(prompt);
     return true;
   }
@@ -177,6 +188,7 @@ export class NavigationSpeech {
       try {
         if (this.mode === "screen-reader") {
           this.lastAnnouncementAt = Date.now();
+          this.report(prompt, "dispatch", "screen-reader");
           if (Platform.OS === "ios") {
             AccessibilityInfo.announceForAccessibilityWithOptions(prompt.text, {
               queue: false,
@@ -190,14 +202,19 @@ export class NavigationSpeech {
           // The OS owns speech already delivered; cancellation only clears our work.
           finish();
         } else {
+          this.report(prompt, "dispatch", "tts");
           this.engine.speak(prompt.text, {
             rate: this.rate, volume: this.volume,
             ...(this.voice ? { voice: this.voice } : { language: "en-US" }),
             ...(Platform.OS === "ios" ? { useApplicationAudioSession: !this.manageAudio } : {}),
-            onDone: finish, onStopped: finish, onError: finish,
+            ...(this.observe ? { onStart: () => this.report(prompt, "playback-start", "tts") } : {}),
+            onDone: () => { this.report(prompt, "playback-done", "tts"); finish(); },
+            onStopped: () => { this.report(prompt, "playback-stopped", "tts"); finish(); },
+            onError: () => { this.report(prompt, "playback-error", "tts"); finish(); },
           });
         }
       } catch (error) {
+        this.report(prompt, "playback-error");
         console.warn("Unable to start navigation speech", error);
         finish();
       }

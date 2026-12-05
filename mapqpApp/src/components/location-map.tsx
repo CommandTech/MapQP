@@ -1,3 +1,4 @@
+import type { IndoorReviewLayers } from "../indoor/review-layers";
 import { createPositionInterpolator } from "../utils/position-interpolation";
 import { useSettings } from "../context/settings-context";
 import { useFocusEffect } from "expo-router";
@@ -16,6 +17,21 @@ import { useAccessibilityPreferences } from "../hooks/use-accessibility-preferen
 export type LocationMapHandle = {
   voiceCommand: (command: VoiceMapCommand, recenter: () => void) => Promise<string>;
 };
+
+// An indoor floor plan drawn on the map (see indoor-floor-plan-layer in leaflet.html). Optional: without it the map
+// behaves exactly as for outdoor navigation.
+export type IndoorMapOverlay = {
+  imageUri: string;
+  corners: { topLeft: { lat: number; lng: number }; topRight: { lat: number; lng: number }; bottomLeft: { lat: number; lng: number } };
+  widthPx: number;
+  heightPx: number;
+  opacity?: number;
+  // Development review markers: a measured position, optionally with where the fitted plan puts it.
+  points?: { lat: number; lng: number; fittedLat?: number; fittedLng?: number; label: string; kind: "reference" | "entrance" | "indoor-entrance" }[];
+  // Changing this value fits the camera to the floor plan.
+  fitKey?: number;
+};
+export type IndoorOverlayEvent = { state: "loaded" | "error" | "cleared"; naturalWidth?: number; naturalHeight?: number };
 
 type LocationMapProps = {
   ref?: Ref<LocationMapHandle>;
@@ -39,6 +55,12 @@ type LocationMapProps = {
   onPanBack?: () => void;
   controlsTop?: number;
   controlsBottom?: number;
+  onControlsTopOccupiedChange?: (bottom: number) => void;
+  indoorOverlay?: IndoorMapOverlay | null;
+  indoorReviewLayers?: IndoorReviewLayers;
+  manualIndoor?: boolean;
+  indoorRecenter?: { lat: number; lng: number; key: number };
+  onIndoorOverlayEvent?: (event: IndoorOverlayEvent) => void;
 };
 
 export default function LocationMap({
@@ -56,6 +78,11 @@ export default function LocationMap({
   directionsExpanded = false,
   accessibilityMode = false,
   recenterSignal,
+  indoorOverlay,
+  indoorReviewLayers,
+  manualIndoor = false,
+  indoorRecenter,
+  onIndoorOverlayEvent,
   onUserDragged,
   onHeadingModeChange,
   onToggleMute,
@@ -63,6 +90,7 @@ export default function LocationMap({
   onPanBack,
   controlsTop = 132,
   controlsBottom = 160,
+  onControlsTopOccupiedChange,
 }: LocationMapProps) {
   const { batterySaverEnabled, deviceAccessibility, customAccessibilityPreferences } = useSettings();
   const [focused, setFocused] = useState(false);
@@ -192,9 +220,37 @@ export default function LocationMap({
     true;
   `;
   useEffect(() => {
-    if (camera.ready) webViewRef.current?.injectJavaScript(motionScript);
-  }, [motionScript, camera.ready]);
+    if (!manualIndoor && camera.ready) webViewRef.current?.injectJavaScript(motionScript);
+  }, [motionScript, camera.ready, manualIndoor]);
 
+  // Indoor floor plan. Nothing is sent unless an overlay has been provided, so outdoor-only maps are unaffected.
+  const overlayShown = useRef(false);
+  const lastFitKey = useRef<number | undefined>(undefined);
+  const overlayJson = useMemo(() => indoorOverlay ? JSON.stringify({ ...indoorOverlay, fitKey: undefined }) : null, [indoorOverlay]);
+  useEffect(() => {
+    if (!camera.ready || (!overlayJson && !overlayShown.current)) return;
+    overlayShown.current = !!overlayJson;
+    const fit = !!indoorOverlay && indoorOverlay.fitKey !== undefined && indoorOverlay.fitKey !== lastFitKey.current;
+    if (fit) lastFitKey.current = indoorOverlay?.fitKey;
+    const config = overlayJson ? `Object.assign(${overlayJson}, { fit: ${fit} })` : "null";
+    webViewRef.current?.injectJavaScript(`window.setIndoorOverlay && window.setIndoorOverlay(${config}); true;`);
+  }, [camera.ready, overlayJson, indoorOverlay?.fitKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+
+  const reviewJson = indoorReviewLayers && indoorOverlay ? JSON.stringify(indoorReviewLayers) : undefined;
+  const reviewShown = useRef(false);
+  useEffect(() => {
+    if (!camera.ready || (reviewJson === undefined && !reviewShown.current)) return;
+    reviewShown.current = reviewJson !== undefined;
+    webViewRef.current?.injectJavaScript(`window.setIndoorReviewLayers && window.setIndoorReviewLayers(${reviewJson ?? "null"}); true;`);
+  }, [camera.ready, reviewJson]);
+
+  useEffect(() => {
+    if (!manualIndoor || !camera.ready || !indoorRecenter) return;
+    webViewRef.current?.injectJavaScript(`
+      window.recenterIndoor && window.recenterIndoor(${indoorRecenter.lat}, ${indoorRecenter.lng}); true;
+    `);
+  }, [camera.ready, indoorRecenter, manualIndoor]);
 
   // Robust asset loader ensuring the file is downloaded locally before passing URI to WebView
   useEffect(() => {
@@ -233,10 +289,14 @@ export default function LocationMap({
     controlLayout?.expanded === directionsExpanded && controlLayout?.clearance === summaryClearance;
   // Both screens supply measured planner + keyboard + recenter clearance.
   // Use max rather than adding the bottom inset again to that measured clearance.
-  const panelBottom = Math.max(controlsBottom, insets.bottom + 12);
+  // Manual guidance embeds the map inside its own safe-area layout, with no outdoor planner over it.
+  const panelBottom = manualIndoor ? 12 : Math.max(controlsBottom, insets.bottom + 12);
   const upperBoundary = Math.max(insets.top + 12, hasRoute ? Math.max(150, controlsTop) : 132,
     layoutCurrent ? controlLayout.leftBottom + 8 : 0);
-  const availableControlsHeight = mapHeight > 0
+  useEffect(() => {
+    onControlsTopOccupiedChange?.(upperBoundary);
+  }, [onControlsTopOccupiedChange, upperBoundary]);
+  const availableControlsHeight = manualIndoor ? MAP_CONTROLS_HEIGHT : mapHeight > 0
     ? Math.max(0, mapHeight - upperBoundary - panelBottom) : MAP_CONTROLS_HEIGHT;
   const controlsHeight = Math.min(MAP_CONTROLS_HEIGHT, availableControlsHeight);
 
@@ -259,7 +319,8 @@ export default function LocationMap({
           ${currentMarkerLng},
           ${accuracy},
           ${JSON.stringify(route || null)},
-          ${accessibilityMode}
+          ${accessibilityMode},
+          ${manualIndoor}
         );
       }
       setTimeout(function() {
@@ -377,6 +438,7 @@ export default function LocationMap({
   }, [recenterSignal]);
 
   useEffect(() => {
+    if (manualIndoor) return;
     webViewRef.current?.injectJavaScript(`
       if (window.updateMap) {
         window.updateMap(
@@ -388,7 +450,7 @@ export default function LocationMap({
       }
       true;
     `);
-  }, [currentMarkerLat, currentMarkerLng, accuracy, route]);
+  }, [currentMarkerLat, currentMarkerLng, accuracy, route, manualIndoor]);
 
   if (!mapUri) {
     return <View style={[styles.container, mapBackground]} />;
@@ -425,6 +487,7 @@ export default function LocationMap({
               if (state.type === "VOICE_CAMERA_RESULT" && state.id === pendingVoice.current?.id && typeof state.message === "string") {
                 finishVoice(state.message);
               }
+              if (state.type === "INDOOR_OVERLAY") onIndoorOverlayEvent?.(state);
               if (state.type === "MAP_CONTROLS_LAYOUT" &&
                   [state.top, state.leftBottom, state.clearance].every(Number.isFinite)) {
                 setControlLayout(state);
@@ -455,12 +518,13 @@ export default function LocationMap({
         }}
       />
       <View pointerEvents="box-none" style={[styles.controls,
-        { left: insets.left + 12, bottom: panelBottom, width: accessibilityMode ? MAP_CONTROLS_WIDTH : MAP_ZOOM_CONTROLS_WIDTH, height: controlsHeight }]}>
+        { left: manualIndoor ? 12 : insets.left + 12, bottom: panelBottom,
+          width: accessibilityMode ? MAP_CONTROLS_WIDTH : MAP_ZOOM_CONTROLS_WIDTH, height: controlsHeight }]}>
         <ScrollView style={styles.controlsViewport} contentContainerStyle={styles.controlsContent}
           scrollEnabled={availableControlsHeight < MAP_CONTROLS_HEIGHT}
           showsVerticalScrollIndicator={availableControlsHeight < MAP_CONTROLS_HEIGHT}
           keyboardShouldPersistTaps="handled" nestedScrollEnabled>
-          <MapControls accessibilityMode={accessibilityMode} camera={camera} onCommand={sendCameraCommand} />
+          <MapControls accessibilityMode={accessibilityMode} manualIndoor={manualIndoor} camera={camera} onCommand={sendCameraCommand} />
         </ScrollView>
       </View>
     </View>

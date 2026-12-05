@@ -17,6 +17,7 @@ import { useSettings, type AccessibilityPreference } from "../../context/setting
 import { accessibilityControlState, useAccessibilityPreferences } from "../../hooks/use-accessibility-preferences";
 import type { DeviceAccessibilityPreference } from "../../hooks/use-device-accessibility";
 import { openUserStudySurvey } from "../../utils/user-study-survey";
+import { indoorReviewAvailable } from "../../indoor/private-data";
 
 import { PreferenceIcon, type PreferenceIconName as IconName } from "./preference-icon";
 type Preference = {
@@ -438,6 +439,10 @@ export function AccessibleSettings({ mapVersion, onBack, onHome, onDelete, onNav
           <Action label="Share Your Feedback" description="Help improve MapQP by completing our user study survey. Opens in your browser."
             onPress={() => { void openUserStudySurvey(); }} /><Divider />
           <Action label="Report a bug" onPress={() => router.push("/report-bug")} /><Divider />
+          {__DEV__ && indoorReviewAvailable() && <>
+            <Action label="Indoor Floor Review" description="Development only: review calibrated floor plans on the map."
+              onPress={() => router.push("/indoor-floor-review")} /><Divider />
+          </>}
           <View style={[s.infoRow, stacked && s.stackedRow]}><BoldText style={s.flex}>Route data version</BoldText><BoldText size={18} color={COLORS.secondary}>v{mapVersion}</BoldText></View>
           <Divider important /><BoldText style={s.label}>Data management</BoldText>
           <View style={s.collapseFooter}>

@@ -25,6 +25,12 @@ import { File, Paths } from "expo-file-system";
 
 import { TemporarySessionNotice } from "../components/temporary-session-notice";
 import BuildingPicker from "../components/building-picker";
+import { prepareIndoorLaunch } from "../indoor/indoor-launch";
+import { onJourneyNavigationEvent, useCombinedJourney } from "../hooks/use-combined-journey";
+import JourneyPanel from "../components/journey-panel";
+import { MAP_CONTROLS_HEIGHT } from "../components/map-controls";
+import { combinedPlannerMaxHeight } from "../indoor/journey-panel-layout";
+import { publishRawFix } from "../indoor/raw-location";
 import { RouteAlternativePrompt } from "../components/route-alternative-prompt";
 import LocationMap from "../components/location-map";
 import RecenterOverlay from "../components/recenter-overlay";
@@ -61,6 +67,7 @@ export default function Home() {
   const [viewportHeight, setViewportHeight] = useState(windowHeight);
   const [textRefresh, setTextRefresh] = useState(0);
   const [summaryBottom, setSummaryBottom] = useState(0);
+  const [mapControlsTop, setMapControlsTop] = useState(0);
   const [plannerHeight, setPlannerHeight] = useState(160);
   const [recenterHeight, setRecenterHeight] = useState(0);
   // Reserve the measured button plus the same gap even while it is hidden.
@@ -140,10 +147,16 @@ export default function Home() {
     startupSession, startupReady, onStartupHandoff, onPickerTransition,
     handleRecenter,
     setShowRecenter,
-  } = useMapNavigation(buildings);
+    activeTargetKey,
+  } = useMapNavigation(buildings, { onJourneyEvent: onJourneyNavigationEvent, onRawFix: publishRawFix });
+  const journey = useCombinedJourney({ coordinates, activeTargetKey, handleDestinationChange, handleCancelRoute, navigationSpeech },
+    buildings, "standard", focused);
 
   const [directionsExpanded, setDirectionsExpanded] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const boundJourneyPanel = !!route && journey.active && journey.owns;
+  const plannerMaxHeight = boundJourneyPanel ? combinedPlannerMaxHeight(viewportHeight, summaryBottom,
+    keyboardHeight, recenterClearance, MAP_CONTROLS_HEIGHT, mapControlsTop) : undefined;
   const [pickerDismissSignal, setPickerDismissSignal] = useState(0);
   const keyboardTranslateY = useRef(new Animated.Value(0)).current;
 
@@ -227,7 +240,7 @@ export default function Home() {
             increasedContrast && { borderColor: presentation.color(vision.color("#1d5962", "borderColor"), "outline"), borderWidth: 2 },
             reduceTransparencyEnabled && { backgroundColor: presentation.color(vision.color("#fff", "backgroundColor"), "surface") },
             directionsExpanded ? styles.topRouteSummaryExpanded : styles.topRouteSummaryCollapsed,
-            directionsExpanded && { height: Math.min(viewportHeight * 0.65,
+            directionsExpanded && { height: boundJourneyPanel ? viewportHeight * 0.38 : Math.min(viewportHeight * 0.65,
               Math.max(120, viewportHeight - plannerHeight - keyboardHeight - recenterClearance - 248)) },
           ]}
         >
@@ -237,7 +250,7 @@ export default function Home() {
             startupSession={startupSession}
             startupReady={startupReady}
             onStartupHandoff={onStartupHandoff}
-            destinationName={buildings.find((building) => building.id === routeDestinationBuilding)?.name ?? "your destination"}
+            destinationName={journey.destinationLabel ?? buildings.find((building) => building.id === routeDestinationBuilding)?.name ?? "your destination"}
             screenReaderEnabled={screenReaderEnabled}
             expanded={directionsExpanded}
             onToggleDirections={() => setDirectionsExpanded((previous) => !previous)}
@@ -331,7 +344,7 @@ export default function Home() {
                         { fontSize: 19 * fontSize, fontWeight: emphasizedText ? "bold" : "500" },
                       ]}
                     >
-                      You have arrived!
+                      {journey.active ? "You may be at the entrance. Confirm entry when you are inside." : "You have arrived!"}
                     </Text>
                   </View>
                 )}
@@ -407,6 +420,7 @@ export default function Home() {
             route={route}
             directionsExpanded={directionsExpanded}
             controlsTop={route ? summaryBottom + 12 : 132}
+            onControlsTopOccupiedChange={boundJourneyPanel ? setMapControlsTop : undefined}
             controlsBottom={plannerHeight + keyboardHeight + recenterClearance}
             recenterSignal={recenterSignal}
             onUserDragged={() => setShowRecenter(true)}
@@ -429,6 +443,7 @@ export default function Home() {
           styles.plannerPanel,
           {
             paddingBottom: keyboardHeight > 0 ? 48 : 40,
+            maxHeight: plannerMaxHeight,
             transform: [{ translateY: keyboardTranslateY }],
           },
         ]}
@@ -443,21 +458,30 @@ export default function Home() {
             <Text style={[styles.recenterText, { fontSize: 14 * fontSize }]}>Recenter</Text>
           </TouchableOpacity>
         </RecenterOverlay>
+        <JourneyPanel journey={journey} hasLocation={!!coordinates} bounded={boundJourneyPanel} />
         <BuildingPicker
           dismissSignal={pickerDismissSignal}
           onPickerTransition={onPickerTransition}
           navigationSpeech={navigationSpeech} onVoiceListeningChange={onVoiceListeningChange}
           buildings={buildings}
           value={destinationBuilding}
-          onChange={handleDestinationChange}
-          onCancel={handleCancelRoute}
+          onChange={journey.onPickerChange}
+          onCancel={journey.onPickerCancel}
+          onSelectRoom={journey.roomsAvailable ? journey.startRoom : undefined}
+          valueLabel={journey.destinationLabel}
+          onPlanIndoor={__DEV__ ? (destination) => {
+            if (!route && prepareIndoorLaunch({ destination, mode: "standard" }, destinationBuilding, __DEV__)) {
+              router.push("/indoor-guidance");
+            }
+          } : undefined}
           placeholder="Search WPI destinations..."
         />
         {routeError !== "" && <Text style={[styles.errorText, { fontSize: 14 * fontSize }]}>{routeError}</Text>}
       </Animated.View>
       <NavigationKeepAwake />
       <NavigationAnnouncements message={politeAnnouncement} />
-      <PostNavigationSurvey visible={surveyVisible} onClose={dismissSurvey} returnFocusRef={surveyReturnFocusRef} />
+      <PostNavigationSurvey visible={surveyVisible || journey.surveyVisible}
+        onClose={journey.surveyVisible ? journey.dismissSurvey : dismissSurvey} returnFocusRef={surveyReturnFocusRef} />
       {routeAlternative && <RouteAlternativePrompt relaxed={routeAlternative} onAnswer={answerRouteAlternative} />}
     </SafeAreaView>
   );

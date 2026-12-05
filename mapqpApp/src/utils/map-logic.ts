@@ -12,6 +12,7 @@ import { getMotionHeading, getRelaxedRoutingPreferences, getRoutingPreferences, 
 import { useFocusEffect } from "expo-router";
 
 import { NavigationSpeech, initialSpeechStages, type StepSpeechStage } from "./navigation-speech";
+import { fieldGpsWatch, recordAutomation } from "../indoor/automation-session";
 import { syncBackgroundNavigation, stopBackgroundNavigation, getSavedBackgroundRoute } from "./background-navigation";
 import { addNavigationExitListener, consumeNavigationExit } from "../../modules/navigation-notification";
 
@@ -65,7 +66,20 @@ export type DirectionStep = {
   instruction: string;
   pointIndex: number;
   turnDegrees?: number;
+  arrivalLabel?: string;
 };
+
+// The outdoor leg of a combined journey (Phase 7): route to one fixed entrance with the preferences the user accepted
+// for the journey. Reaching it is a stop on the way, never the final arrival.
+export type JourneyTarget = {
+  key: string;
+  buildingId: string;
+  entranceName: string;
+  preferences: RoutingPreferences;
+  // Primary destination label, for example "Room 540".
+  label: string;
+};
+export type JourneyNavigationEvent = { type: "target-unreachable" | "exit-requested"; key: string };
 
 type OrientationPrompt = {
   direction: "left" | "right" | "around";
@@ -275,7 +289,17 @@ function fastestRoute(routes: RouteCandidate[]): RouteCandidate {
   return routes.reduce((fastest, candidate) => (candidate.routingCost ?? candidate.distance) < (fastest.routingCost ?? fastest.distance) ? candidate : fastest);
 }
 
-export function useMapNavigation(buildings: Building[]) {
+export function useMapNavigation(buildings: Building[], options: {
+  onJourneyEvent?: (event: JourneyNavigationEvent) => void;
+  // Every raw reading from the location watch, before filtering and route snapping (entrance detection, Phase 8).
+  onRawFix?: (reading: Location.LocationObject) => void;
+} = {}) {
+  const journeyEventRef = useRef(options.onJourneyEvent);
+  journeyEventRef.current = options.onJourneyEvent;
+  const rawFixRef = useRef(options.onRawFix);
+  rawFixRef.current = options.onRawFix;
+  const targetRef = useRef<JourneyTarget | null>(null);
+  const [activeTarget, setActiveTarget] = useState<JourneyTarget | null>(null);
   const [isFocused, setIsFocused] = useState(false);
   const [foreground, setForeground] = useState(AppState.currentState === "active");
   const foregroundRef = useRef(AppState.currentState === "active");
@@ -284,7 +308,8 @@ export function useMapNavigation(buildings: Building[]) {
   const speechRef = useRef<NavigationSpeech | null>(null);
   if (!speechRef.current) speechRef.current = new NavigationSpeech(Speech, (text) => {
     setPoliteAnnouncement((previous) => ({ text, revision: previous.revision + 1 }));
-  });
+  }, typeof __DEV__ !== "undefined" && __DEV__ && rawFixRef.current ?
+    event => recordAutomation("speech-lifecycle", { source: "outdoor", ...event }) : undefined);
   const navigationSpeech = speechRef.current;
   const audioMutedRef = useRef(false);
   const [startupSession, setStartupSession] = useState<NavigationStartupSession | null>(null);
@@ -415,6 +440,8 @@ export function useMapNavigation(buildings: Building[]) {
   useEffect(() => { routeGeometryRef.current = route?.geometry ?? null; }, [route]);
 
   const handleCancelRoute = useCallback(() => {
+    targetRef.current = null;
+    setActiveTarget(null);
     surveyJourneyRef.current = null;
     surveyRouteJourneyRef.current = null;
     setSurveyVisible(false);
@@ -447,7 +474,12 @@ export function useMapNavigation(buildings: Building[]) {
   }, [navigationSpeech, answerRouteAlternative]);
 
   useEffect(() => {
-    const checkExit = () => { void consumeNavigationExit().then(exited => { if (exited) handleCancelRoute(); }); };
+    const checkExit = () => { void consumeNavigationExit().then(exited => {
+      if (!exited) return;
+      const key = targetRef.current?.key;
+      handleCancelRoute();
+      if (key) journeyEventRef.current?.({ type: "exit-requested", key });
+    }); };
     const exitListener = addNavigationExitListener(checkExit);
     const stateListener = AppState.addEventListener("change", state => { if (state === "active") checkExit(); });
     checkExit();
@@ -502,6 +534,7 @@ export function useMapNavigation(buildings: Building[]) {
     
     const selectedBuilding = buildings.find((building) => building.id === targetBuilding);
     const activeCoords = currentCoords || coordinates;
+    const target = targetRef.current?.buildingId === targetBuilding ? targetRef.current : null;
     
     if (!targetBuilding) return;
     if (!selectedBuilding) return setRouteError("Choose a WPI destination building.");
@@ -525,13 +558,13 @@ export function useMapNavigation(buildings: Building[]) {
       });
       const findCandidates = async (options: RoutingPreferences) => {
         const entrances = selectedBuilding.entrances.filter(
-          (entrance) => !options.avoidStairs || entrance.accessibility
+          (entrance) => (!options.avoidStairs || entrance.accessibility) && (!target || entrance.name === target.entranceName)
         );
         const candidates = await Promise.all(entrances.map(async (entrance) => {
         const destination = {
           latitude: entrance.latitude,
           longitude: entrance.longitude,
-          label: `${selectedBuilding.name} ${entrance.name}`,
+          label: target ? `${entrance.name}, the entrance for ${target.label}` : `${selectedBuilding.name} ${entrance.name}`,
         };
         try {
           return {
@@ -547,6 +580,12 @@ export function useMapNavigation(buildings: Building[]) {
       };
       let availableRoutes = await findCandidates(preferences);
       if (!isCurrentRequest()) return;
+      if (!availableRoutes.length && target) {
+        // A journey's accepted preferences are never relaxed here: the journey selects a new entrance instead.
+        setRouteError("The selected entrance can't be reached with the accepted route preferences.");
+        journeyEventRef.current?.({ type: "target-unreachable", key: target.key });
+        return;
+      }
       if (!availableRoutes.length) {
         setRouteError("A route couldn't be found with your current settings.");
         for (const alternative of getRelaxedRoutingPreferences(preferences)) {
@@ -591,10 +630,12 @@ export function useMapNavigation(buildings: Building[]) {
       surveyRouteJourneyRef.current = surveyJourneyRef.current;
       setRoute(selectedRoute);
       setRouteDestinationBuilding(targetBuilding);
-      const steps = generateDirections(selectedRoute.geometry, selectedRoute.navigationPath);
+      const generated = generateDirections(selectedRoute.geometry, selectedRoute.navigationPath);
+      const steps = target ? generated.map((step) => step.instruction === "Arrive at destination"
+        ? { ...step, arrivalLabel: `the ${target.entranceName}` } : step) : generated;
       setRouteSteps(steps);
       setCurrentRouteIndex(0);
-      const newNavigation = spokenDestinationRef.current !== targetBuilding;
+      const newNavigation = spokenDestinationRef.current !== (target?.key ?? targetBuilding);
       if (newRoute || newNavigation) startRoutePreviewCountdown();
       const previousGeometry = speechGeometryRef.current;
       const geometryChanged = !previousGeometry || previousGeometry.length !== selectedRoute.geometry.length ||
@@ -637,17 +678,24 @@ export function useMapNavigation(buildings: Building[]) {
     let subscription: Location.LocationSubscription | null = null;
     let isMounted = true;
     if (!trackingEnabled) return;
+    const logWatch = rawFixRef.current ? fieldGpsWatch() : undefined;
     const initializeLocation = async () => {
+      logWatch?.("requesting-permission");
       const permissions = await Location.requestForegroundPermissionsAsync();
+      if (isMounted) logWatch?.("permission-result", { status: permissions.status, canAskAgain: permissions.canAskAgain,
+        accuracy: permissions.ios?.accuracy ?? permissions.android?.accuracy });
       if (permissions.status !== "granted") { if (isMounted) setError("Location permission is required to plan a route."); return; }
       if (!isMounted) return;
-      subscription = await Location.watchPositionAsync({
+      const request = {
         accuracy: batterySaverEnabled ? needsPreciseLocation ? Location.Accuracy.High : Location.Accuracy.Balanced : Location.Accuracy.BestForNavigation,
         timeInterval: batterySaverEnabled ? hasActiveRoute ? 2000 : 10000 : 250,
         distanceInterval: batterySaverEnabled ? needsPreciseLocation ? 2 : 10 : 0,
         mayShowUserSettingsDialog: true,
-      }, (location) => {
+      };
+      logWatch?.("subscribing", { request });
+      subscription = await Location.watchPositionAsync(request, (location) => {
         if (!isMounted) return;
+        rawFixRef.current?.(location);
         const processed = processAdvancedCoordinates({ ...location.coords, accuracy: location.coords.accuracy || 0, timestamp: location.timestamp } as Coordinates, kalmanStateRef);
         if (!processed) return;
         const motionFix = { ...location.coords, timestamp: location.timestamp } as Coordinates;
@@ -688,9 +736,15 @@ export function useMapNavigation(buildings: Building[]) {
         setError("");
       });
       if (!isMounted) subscription.remove();
+      else logWatch?.("watching");
     };
-    initializeLocation().catch((locationError) => { if (isMounted) setError(locationError instanceof Error ? locationError.message : "Unable to access your location."); });
-    return () => { isMounted = false; subscription?.remove(); };
+    initializeLocation().catch((locationError) => {
+      if (isMounted) {
+        logWatch?.("watch-error");
+        setError(locationError instanceof Error ? locationError.message : "Unable to access your location.");
+      }
+    });
+    return () => { isMounted = false; subscription?.remove(); logWatch?.("stopped"); };
   }, [trackingEnabled, batterySaverEnabled, batterySaverEnabled && needsPreciseLocation, batterySaverEnabled && hasActiveRoute]);
 
   useEffect(() => {
@@ -726,22 +780,25 @@ export function useMapNavigation(buildings: Building[]) {
     void planRoute();
   }, [coordinates, destinationBuilding, planRoute]);
 
-  const handleDestinationChange = useCallback((buildingId: string) => {
+  const handleDestinationChange = useCallback((buildingId: string, target: JourneyTarget | null = null) => {
     if (!buildingId) { handleCancelRoute(); return; }
+    const previousKey = targetRef.current?.key ?? destinationBuildingRef.current;
+    targetRef.current = target?.buildingId === buildingId ? target : null;
+    setActiveTarget(targetRef.current);
     surveyJourneyRef.current = { completed: false };
     surveyRouteJourneyRef.current = null;
     setSurveyVisible(false);
     routeRequestIdRef.current += 1;
     answerRouteAlternative(false);
     isRouteCancelledRef.current = false;
-    if (destinationBuildingRef.current !== buildingId || !startupSessionRef.current) {
+    if (previousKey !== (targetRef.current?.key ?? buildingId) || !startupSessionRef.current) {
       if (startupSessionRef.current) startupSessionRef.current.cancelled = true;
       const session = { handled: false, cancelled: false };
       startupSessionRef.current = session;
       setStartupSession(session);
     }
     destinationBuildingRef.current = buildingId;
-    const { avoidStairs, avoidIndoorRoutes, avoidInaccessibleCrosswalks } = routingPreferencesRef.current;
+    const { avoidStairs, avoidIndoorRoutes, avoidInaccessibleCrosswalks } = targetRef.current?.preferences ?? routingPreferencesRef.current;
     const accessibleOnly = avoidStairs;
     routePolicyRef.current = { buildingId, accessibleOnly, avoidIndoorRoutes, avoidInaccessibleCrosswalks };
     // The explicit request below owns this selection; avoid a duplicate effect request.
@@ -837,7 +894,7 @@ export function useMapNavigation(buildings: Building[]) {
         audioMutedRef.current || !pickerDismissedRef.current || isReroutingRef.current ||
         currentGuidanceRef.current.route !== route || destinationBuildingRef.current !== routeDestinationBuilding) return false;
     startupSession.handled = true;
-    spokenDestinationRef.current = routeDestinationBuilding;
+    spokenDestinationRef.current = activeTarget?.key ?? routeDestinationBuilding;
     if (nextStep) {
       const previous = spokenStagesRef.current[nextStep.pointIndex];
       const stages = initialSpeechStages(distToNextStepMeters, guidanceDistance);
@@ -847,14 +904,14 @@ export function useMapNavigation(buildings: Building[]) {
     }
     navigationSpeech.noteFocusGuidance();
     return true;
-  }, [startupReady, startupSession, routeDestinationBuilding, route, nextStep, distToNextStepMeters, guidanceDistance, arrivalSpeech, arrivalVibration, navigationSpeech]);
+  }, [startupReady, startupSession, routeDestinationBuilding, activeTarget, route, nextStep, distToNextStepMeters, guidanceDistance, arrivalSpeech, arrivalVibration, navigationSpeech]);
 
   // Recompute startup from current location once detection/recognition is ready.
   // No captured startup string waits through asynchronous detection or recording.
   useEffect(() => {
     if (!isFocused || !foreground || speechListening || readerStatus !== "available" ||
         !route || !routeDestinationBuilding || isRouteCancelledRef.current || isReroutingRef.current ||
-        spokenDestinationRef.current === routeDestinationBuilding) return;
+        spokenDestinationRef.current === (activeTarget?.key ?? routeDestinationBuilding)) return;
     // Screen-reader startup belongs exclusively to the visible summary focus.
     if (readerEnabled && !isAudioMuted) {
       if (startupSession && !startupSession.guidancePrepared && !startupSession.cancelled) {
@@ -871,14 +928,14 @@ export function useMapNavigation(buildings: Building[]) {
     const instruction = nextStep
       ? `${formatDirectionInstruction(nextStep, directionStyle)} in ${formatDistance(distToNextStepMeters, distanceUnits)}`
       : `Route distance ${formatDistance(route.distance, distanceUnits)}`;
-    const name = buildings.find((building) => building.id === routeDestinationBuilding)?.name ?? "your destination";
+    const name = activeTarget?.label ?? buildings.find((building) => building.id === routeDestinationBuilding)?.name ?? "your destination";
     const accepted = isAudioMuted || (nextStep?.instruction === "Arrive at destination" && distToNextStepMeters <= 5 && !arrivalSpeech) || navigationSpeech.request(`Navigating to ${name}. ${instruction}.`,
       nextStep && distToNextStepMeters <= 5
         ? nextStep.instruction === "Arrive at destination" ? "arrival" : "urgent" : "startup",
       () => currentGuidanceRef.current.route === route && currentGuidanceRef.current.nextStep === nextStep);
     if (accepted) {
       if (startupSession) startupSession.handled = true;
-      spokenDestinationRef.current = routeDestinationBuilding;
+      spokenDestinationRef.current = activeTarget?.key ?? routeDestinationBuilding;
       if (nextStep && !isAudioMuted) {
         const stages = initialSpeechStages(distToNextStepMeters, guidanceDistance);
         stages.haptics = spokenStagesRef.current[nextStep.pointIndex]?.haptics;
@@ -886,7 +943,7 @@ export function useMapNavigation(buildings: Building[]) {
         spokenStagesRef.current[nextStep.pointIndex] = stages;
       }
     }
-  }, [isFocused, foreground, speechListening, readerStatus, readerEnabled, route, routeDestinationBuilding,
+  }, [isFocused, foreground, speechListening, readerStatus, readerEnabled, route, routeDestinationBuilding, activeTarget,
     nextStep, distToNextStepMeters, directionStyle, distanceUnits, buildings, isAudioMuted, navigationSpeech, startupSession, guidanceDistance, arrivalSpeech, arrivalVibration]);
 
   useEffect(() => {
@@ -1006,7 +1063,10 @@ export function useMapNavigation(buildings: Building[]) {
       }
       if (distToNextStepMeters <= 5 && !stages.turn) {
         const destinationName = route.destination?.label || "your destination";
-        if (speakPrompt(`You have arrived at ${destinationName}`, "turn")) stages.turn = true;
+        const target = targetRef.current;
+        // GPS can only suggest that the user is near an entrance; entry is always confirmed manually.
+        if (speakPrompt(target ? `You may be at the ${target.entranceName}. Confirm entry when you are inside.`
+          : `You have arrived at ${destinationName}`, "turn")) stages.turn = true;
       }
       return;
     }
@@ -1030,6 +1090,8 @@ export function useMapNavigation(buildings: Building[]) {
       return;
     }
     const journey = surveyJourneyRef.current;
+    // A combined journey offers the survey only after final indoor arrival.
+    if (targetRef.current) return;
     if (!journey || journey.completed || surveyRouteJourneyRef.current !== journey ||
         !route || !coordinates || !nextStep || isRouteCancelledRef.current ||
         isReroutingRef.current || routeDestinationBuilding !== destinationBuildingRef.current ||
@@ -1066,6 +1128,7 @@ export function useMapNavigation(buildings: Building[]) {
     toggleMute, 
     handleDestinationChange, 
     handleCancelRoute, 
+    activeTargetKey: activeTarget?.key ?? null,
     handleRecenter, 
     setShowRecenter 
   };

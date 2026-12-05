@@ -7,13 +7,15 @@ import { parseVoiceRoutingCommand } from "../utils/voice-routing-command";
 import { parseVoiceMapCommand, type VoiceMapCommand } from "../utils/voice-map-command";
 import { useFocusEffect } from "expo-router";
 import * as SecureStore from "expo-secure-store";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   Alert,
   AppState,
   Keyboard,
   Modal,
   Platform,
+  Pressable,
   useWindowDimensions,
   ScrollView,
   StyleSheet,
@@ -26,6 +28,9 @@ import {
 import { Building, getSimilarityScore } from "../utils/map-logic";
 import { useSettings } from "../context/settings-context";
 import { useAccessibilityPreferences } from "../hooks/use-accessibility-preferences";
+import { loadPrivateIndoorData } from "../indoor/private-data";
+import { buildRoomCatalog, isRecognizedRoomNumber, normalizeDestinationQuery, searchRooms } from "../indoor/destination-search";
+import type { Destination, RoomSearchResult } from "../indoor/destination-search";
 
 let ExpoSpeechRecognitionModule: any = null;
 let useSpeechRecognitionEvent: (
@@ -45,12 +50,24 @@ try {
 
 const RECENT_SEARCHES_STORAGE_KEY = "wpi_map_recent_searches";
 const SAVED_LOCATIONS_STORAGE_KEY = "wpi_map_saved_locations";
+const ROOM_RESULT_PAGE_SIZE = 12;
+const ROOM_VOICE_HINT = "Use text search to find that room.";
+
+function roomResultKey({ destination }: RoomSearchResult) {
+  return JSON.stringify([destination.buildingId, destination.roomId]);
+}
 
 type BuildingPickerProps = {
   buildings: Building[];
   value: string;
   onChange: (buildingId: string) => void;
   onCancel: () => void;
+  onPlanIndoor?: (destination: Extract<Destination, { kind: "room" }>) => void;
+  // Combined journeys (development builds): selecting a mapped room starts planning directly. Returns false to fall
+  // back to the room preview.
+  onSelectRoom?: (result: RoomSearchResult) => boolean;
+  // Shown instead of the building name while a room is the destination.
+  valueLabel?: string;
   placeholder: string;
   accessibilityControls?: boolean;
   onOpenSettings?: () => void;
@@ -66,6 +83,9 @@ export default React.memo(function BuildingPicker({
   value,
   onChange,
   onCancel,
+  onPlanIndoor,
+  onSelectRoom,
+  valueLabel,
   placeholder,
   accessibilityControls = false,
   onOpenSettings,
@@ -86,6 +106,7 @@ export default React.memo(function BuildingPicker({
     boldTextEnabled,
     darkerSystemColorsEnabled,
     highTextContrastEnabled,
+    screenReaderEnabled,
   } = useAccessibilityPreferences();
   const increasedContrast = darkerSystemColorsEnabled || highTextContrastEnabled;
   // iOS Bold Text can render wider glyphs than React Native measures for wrapping.
@@ -106,7 +127,7 @@ export default React.memo(function BuildingPicker({
     borderColor: presentation.color(vision.color(increasedContrast ? "#444" : undefined, "borderColor"), "outline"),
   };
 
-  const { fontScale: systemFontScale } = useWindowDimensions();
+  const { fontScale: systemFontScale, height: windowHeight } = useWindowDimensions();
   // A single-line destination field stays aligned with its action icons.
   // Use a responsive height, but never allow the selected name to wrap under the border.
   const searchTextScale = fontSize * Math.min(systemFontScale, 2.5);
@@ -117,6 +138,15 @@ export default React.memo(function BuildingPicker({
   );
 
   const [query, setQuery] = useState(selectedBuilding?.name ?? "");
+  const [auxiliarySearch, setAuxiliarySearch] = useState(false);
+  const [auxiliaryQuery, setAuxiliaryQuery] = useState("");
+  const [roomPreview, setRoomPreview] = useState<RoomSearchResult | null>(null);
+  const [roomLimit, setRoomLimit] = useState(ROOM_RESULT_PAGE_SIZE);
+  const catalog = useMemo(() => buildRoomCatalog(loadPrivateIndoorData().packages), []);
+  const hasRooms = catalog.some(({ rooms }) => rooms.length > 0);
+  const auxiliaryVisible = hasRooms && auxiliarySearch && (accessibilityControls || !!value);
+  const typedQuery = auxiliaryVisible ? auxiliaryQuery : query;
+  const roomResults = useMemo(() => searchRooms(typedQuery, catalog), [typedQuery, catalog]);
   const [isOpen, setIsOpen] = useState(false);
   const [isBuildingSelectorOpen, setIsBuildingSelectorOpen] =
     useState(false);
@@ -129,14 +159,118 @@ export default React.memo(function BuildingPicker({
   const blurTimeoutRef =
     useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchInputRef = useRef<React.ElementRef<typeof TextInput>>(null);
-  const pendingModalSelection = useRef<string | null>(null);
+  const auxiliaryInputRef = useRef<React.ElementRef<typeof TextInput>>(null);
+  const pendingModalSelection = useRef<Extract<Destination, { kind: "building" }> | null>(null);
+  const resultsScroll = useRef<React.ElementRef<typeof ScrollView>>(null);
+  const roomFocusTarget = useRef<React.ElementRef<typeof View>>(null);
+  const pendingRoomFocus = useRef<{ key: string; ready: boolean } | null>(null);
+  const roomFocusFrame = useRef<number | null>(null);
+  const attemptRoomFocus = useCallback(() => {
+    const request = pendingRoomFocus.current;
+    if ((!screenReaderEnabled && Platform.OS !== "web") || !request?.ready || !roomFocusTarget.current ||
+      (Platform.OS !== "web" && Keyboard.isVisible()) || roomFocusFrame.current !== null) return;
+    roomFocusFrame.current = requestAnimationFrame(() => {
+      roomFocusFrame.current = null;
+      const target = roomFocusTarget.current;
+      if (pendingRoomFocus.current !== request || !target ||
+        (Platform.OS !== "web" && Keyboard.isVisible())) return;
+      pendingRoomFocus.current = null;
+      if (Platform.OS === "web") target.focus();
+      else AccessibilityInfo.sendAccessibilityEvent(target, "focus");
+    });
+  }, [screenReaderEnabled]);
+  useEffect(() => {
+    if (!screenReaderEnabled) return;
+    const subscription = Keyboard.addListener("keyboardDidHide", attemptRoomFocus);
+    return () => subscription.remove();
+  }, [attemptRoomFocus, screenReaderEnabled]);
+  const resetRoomFocus = useCallback(() => {
+    pendingRoomFocus.current = null;
+    if (roomFocusFrame.current !== null) cancelAnimationFrame(roomFocusFrame.current);
+    roomFocusFrame.current = null;
+  }, []);
+  const resetRoomSearch = useCallback(() => {
+    resetRoomFocus();
+    setRoomPreview(null);
+    setAuxiliarySearch(false);
+    setAuxiliaryQuery("");
+    setRoomLimit(ROOM_RESULT_PAGE_SIZE);
+  }, [resetRoomFocus]);
+
+  const onRoomLayout = (key: string, y?: number) => {
+    const request = pendingRoomFocus.current;
+    if (!request || request.key !== key) return;
+    if (y !== undefined) resultsScroll.current?.scrollTo({ y, animated: false });
+    request.ready = true;
+    attemptRoomFocus();
+  };
+
+  const selectRoom = (result: RoomSearchResult) => {
+    if (blurTimeoutRef.current) {
+      clearTimeout(blurTimeoutRef.current);
+      blurTimeoutRef.current = null;
+    }
+    if (onSelectRoom && result.mapping !== "unmapped" && onSelectRoom(result)) {
+      resetRoomSearch();
+      setQuery(`Room ${result.room.number}`);
+      setIsOpen(false);
+      setIsInputFocused(false);
+      setShowSavedOnly(false);
+      Keyboard.dismiss();
+      onPickerTransition?.(true);
+      return;
+    }
+    resetRoomFocus();
+    pendingRoomFocus.current = { key: "details", ready: false };
+    setRoomPreview(result);
+    Keyboard.dismiss();
+  };
+
+  const returnToRoomResults = () => {
+    if (!roomPreview) return;
+    if (blurTimeoutRef.current) {
+      clearTimeout(blurTimeoutRef.current);
+      blurTimeoutRef.current = null;
+    }
+    resetRoomFocus();
+    pendingRoomFocus.current = { key: roomResultKey(roomPreview), ready: false };
+    setRoomPreview(null);
+    setIsInputFocused(true);
+    setIsOpen(true);
+  };
+
+  const clearRoomPreview = () => {
+    resetRoomFocus();
+    setRoomPreview(null);
+    setIsOpen(false);
+    setRoomLimit(ROOM_RESULT_PAGE_SIZE);
+    if (auxiliaryVisible) setAuxiliaryQuery("");
+    else setQuery("");
+    if (roomPreview) {
+      roomFocusFrame.current = requestAnimationFrame(() => {
+        roomFocusFrame.current = null;
+        (auxiliaryVisible ? auxiliaryInputRef : searchInputRef).current?.focus();
+      });
+    }
+  };
+
+  const updateAuxiliarySearch = (text: string) => {
+    resetRoomFocus();
+    setRoomPreview(null);
+    setVoiceStatus("");
+    setAuxiliaryQuery(text);
+    setRoomLimit(ROOM_RESULT_PAGE_SIZE);
+    setShowSavedOnly(false);
+    setIsOpen(true);
+  };
   useEffect(() => {
     if (!dismissSignal) return;
     if (blurTimeoutRef.current) clearTimeout(blurTimeoutRef.current);
     setIsOpen(false);
     setIsInputFocused(false);
     setShowSavedOnly(false);
-  }, [dismissSignal]);
+    resetRoomSearch();
+  }, [dismissSignal, resetRoomSearch]);
   useEffect(() => {
     // Android does not deliver Modal.onDismiss.
     if (Platform.OS !== "ios" && !isBuildingSelectorOpen) onPickerTransition?.(true);
@@ -147,10 +281,10 @@ export default React.memo(function BuildingPicker({
     // iOS keeps Modal content mounted during dismissal. Reset only after the
     // native transition is finished, without changing its outgoing title/list.
     setShowSavedOnly(false);
-    const buildingId = pendingModalSelection.current;
+    const destination = pendingModalSelection.current;
     pendingModalSelection.current = null;
     onPickerTransition?.(true);
-    if (buildingId !== null) onChange(buildingId);
+    if (destination) onChange(destination.buildingId);
   }, [onChange, onPickerTransition]);
 
   const recentBuildings = recentSearchIds
@@ -165,7 +299,7 @@ export default React.memo(function BuildingPicker({
       (building): building is Building => building !== undefined
     );
 
-  const isQueryEmpty = query.trim() === "";
+  const isQueryEmpty = typedQuery.trim() === "";
 
   // Persistence helpers
   const saveRecentSearch = useCallback(
@@ -206,6 +340,8 @@ export default React.memo(function BuildingPicker({
 
   const selectBuilding = useCallback(
     (building: Building) => {
+      resetRoomSearch();
+      const destination: Extract<Destination, { kind: "building" }> = { kind: "building", buildingId: building.id };
       if (blurTimeoutRef.current) {
         clearTimeout(blurTimeoutRef.current);
       }
@@ -215,10 +351,10 @@ export default React.memo(function BuildingPicker({
       // Start navigation afterward instead of racing the modal's focus restoration.
       const waitForModalDismissal = Platform.OS === "ios" && isBuildingSelectorOpen;
       if (waitForModalDismissal) {
-        pendingModalSelection.current = building.id;
+        pendingModalSelection.current = destination;
       } else {
         pendingModalSelection.current = null;
-        onChange(building.id);
+        onChange(destination.buildingId);
       }
       setQuery(building.name);
       void saveRecentSearch(building.id);
@@ -230,7 +366,7 @@ export default React.memo(function BuildingPicker({
       setIsBuildingSelectorOpen(false);
       setIsInputFocused(false);
     },
-    [onChange, saveRecentSearch, isBuildingSelectorOpen, onPickerTransition]
+    [onChange, saveRecentSearch, isBuildingSelectorOpen, onPickerTransition, resetRoomSearch]
   );
 
   const voiceCommandHandled = useRef(false);
@@ -253,8 +389,14 @@ export default React.memo(function BuildingPicker({
   }, [onVoiceListeningChange]);
   useFocusEffect(useCallback(() => {
     voiceSession.current.focused = true;
-    return () => { pendingModalSelection.current = null; voiceSession.current.focused = false; invalidateVoice(); void onVoiceListeningChange(false); };
-  }, [invalidateVoice, onVoiceListeningChange]));
+    return () => {
+      pendingModalSelection.current = null;
+      voiceSession.current.focused = false;
+      resetRoomSearch();
+      invalidateVoice();
+      void onVoiceListeningChange(false);
+    };
+  }, [invalidateVoice, onVoiceListeningChange, resetRoomSearch]));
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
       if (state !== "active") { invalidateVoice(); void onVoiceListeningChange(false); }
@@ -277,6 +419,7 @@ export default React.memo(function BuildingPicker({
     if (accessibilityControls && /^(?:please )?(?:cancel|stop|end)(?: (?:the|my|current))? (?:route|navigation)(?: please)?$/.test(command)) {
       voiceCommandHandled.current = true;
       pendingModalSelection.current = null;
+      resetRoomSearch();
       setIsListening(false);
       setQuery("");
       setIsOpen(false);
@@ -324,6 +467,14 @@ export default React.memo(function BuildingPicker({
         reportVoice("That map command is not supported. Say zoom in, zoom out, move left, right, up, down, or recenter map.");
         return;
       }
+    }
+
+    const literal = normalizeDestinationQuery(spokenText.replace(/[.!?]+\s*$/, ""));
+    if (!buildings.some((building) => normalizeDestinationQuery(building.name) === literal)
+        && isRecognizedRoomNumber(spokenText, catalog)) {
+      reportVoice(ROOM_VOICE_HINT);
+      setVoiceStatus(ROOM_VOICE_HINT);
+      return;
     }
 
     setQuery(spokenText);
@@ -431,12 +582,14 @@ export default React.memo(function BuildingPicker({
   );
 
   useEffect(() => {
-    if (!value) {
+    if (valueLabel) {
+      setQuery(valueLabel);
+    } else if (!value) {
       setQuery("");
     } else if (selectedBuilding) {
       setQuery(selectedBuilding.name);
     }
-  }, [value, selectedBuilding]);
+  }, [value, selectedBuilding, valueLabel]);
 
   const handleVoiceSearch = async () => {
     if (value && !accessibilityControls) return;
@@ -492,6 +645,7 @@ export default React.memo(function BuildingPicker({
         return;
       }
 
+      resetRoomSearch();
       setQuery("");
       setIsOpen(false);
       voiceCommandHandled.current = false;
@@ -530,8 +684,55 @@ export default React.memo(function BuildingPicker({
     await SecureStore.deleteItemAsync(RECENT_SEARCHES_STORAGE_KEY);
   };
 
-  const matchingBuildings = buildings.filter((building) =>
-    building.name.toLowerCase().includes(query.trim().toLowerCase())
+  const matchingBuildings = auxiliaryVisible && value ? [] : buildings.filter((building) =>
+    normalizeDestinationQuery(building.name).includes(normalizeDestinationQuery(typedQuery))
+  );
+  const auxiliaryLabel = value ? "Search rooms" : "Search destinations";
+  const roomText = { fontSize: 15 * fontSize, color: accessibleText.color, fontWeight: accessibleText.fontWeight };
+  const roomSurface = presentation.dark ? presentation.tokens.surface : vision.color("#fff", "backgroundColor");
+  const roomPanel = [
+    styles.dropdown,
+    accessibleBorder,
+    { backgroundColor: roomSurface, borderWidth: increasedContrast ? 2 : 1 },
+  ];
+  const roomTitle = (result: RoomSearchResult) => `Room ${result.room.number}`;
+  const roomLocation = (result: RoomSearchResult) => `${result.buildingName}, ${result.floorLabel}`;
+
+  const exactRoomQuery = roomResults.length > 0 && isRecognizedRoomNumber(typedQuery, catalog) &&
+    !matchingBuildings.some((building) => normalizeDestinationQuery(building.name) === normalizeDestinationQuery(typedQuery));
+
+  const renderRoomResults = () => (
+    <>
+      {roomResults.length > 0 && (
+        <View style={styles.dropdownHeader}>
+          <Text accessibilityRole="header" style={[styles.dropdownHeaderText, roomText]}>Rooms</Text>
+        </View>
+      )}
+      {roomResults.slice(0, roomLimit).map((result) => {
+        const key = roomResultKey(result);
+        const restoring = pendingRoomFocus.current?.key === key;
+        return (
+          <Pressable key={key} ref={restoring ? roomFocusTarget : undefined}
+            onLayout={restoring ? (event) => onRoomLayout(key, event.nativeEvent.layout.y) : undefined}
+            accessibilityRole="button"
+            accessibilityLabel={[roomTitle(result), result.meaningfulName, roomLocation(result),
+              result.mapping === "unmapped" ? "Doorway not mapped" : undefined].filter(Boolean).join(", ")}
+            onPress={() => selectRoom(result)}
+            style={[styles.roomRow, accessibleBorder, { backgroundColor: roomSurface }]}>
+            <Text style={[roomText, styles.roomTitle]}>{roomTitle(result)}</Text>
+            {result.meaningfulName && <Text style={roomText}>{result.meaningfulName}</Text>}
+            <Text style={roomText}>{roomLocation(result)}</Text>
+            {result.mapping === "unmapped" && <Text style={roomText}>Doorway not mapped</Text>}
+          </Pressable>
+        );
+      })}
+      {roomResults.length > roomLimit && (
+        <TouchableOpacity accessibilityRole="button" onPress={() => setRoomLimit(roomLimit + ROOM_RESULT_PAGE_SIZE)}
+          style={[styles.roomAction, accessibleBorder]}>
+          <Text style={roomText}>Show more rooms</Text>
+        </TouchableOpacity>
+      )}
+    </>
   );
 
   const renderBuildingRow = (
@@ -617,7 +818,7 @@ export default React.memo(function BuildingPicker({
           : styles.container
       }
     >
-      {accessibilityControls && voiceStatus !== "" && (
+      {(accessibilityControls || voiceStatus === ROOM_VOICE_HINT) && voiceStatus !== "" && (
         <Text style={[{ fontSize: 14 * fontSize, color: presentation.color(vision.color("#111827", "color"), "text"), padding: 8 }, accessibleText]}>
           {voiceStatus}
         </Text>
@@ -688,6 +889,7 @@ export default React.memo(function BuildingPicker({
           <TouchableOpacity
             style={styles.secondaryControl}
             onPress={() => {
+              resetRoomSearch();
               setShowSavedOnly(true);
               onPickerTransition?.(false);
               setIsBuildingSelectorOpen(true);
@@ -780,6 +982,10 @@ export default React.memo(function BuildingPicker({
                 value={query}
                 editable={!value}
                 onChangeText={(text) => {
+                  resetRoomFocus();
+                  setRoomPreview(null);
+                  setRoomLimit(ROOM_RESULT_PAGE_SIZE);
+                  if (voiceStatus === ROOM_VOICE_HINT) setVoiceStatus("");
                   setQuery(text);
                   // Editing an unselected query must not cancel navigation.
                   if (value) onChange("");
@@ -827,6 +1033,7 @@ export default React.memo(function BuildingPicker({
                       clearTimeout(blurTimeoutRef.current);
                     }
 
+                    resetRoomSearch();
                     const nextSavedState = !showSavedOnly;
                     setShowSavedOnly(nextSavedState);
                     setIsInputFocused(true);
@@ -889,6 +1096,7 @@ export default React.memo(function BuildingPicker({
                     accessibilityLabel="Clear destination"
                     onPress={() => {
                       if (!value) {
+                        clearRoomPreview();
                         if (blurTimeoutRef.current) {
                           clearTimeout(blurTimeoutRef.current);
                           blurTimeoutRef.current = null;
@@ -903,6 +1111,7 @@ export default React.memo(function BuildingPicker({
                         return;
                       }
                       // A selected destination keeps its existing cancel behavior.
+                      resetRoomSearch();
                       setQuery("");
                       setIsOpen(false);
                       setShowSavedOnly(false);
@@ -934,7 +1143,89 @@ export default React.memo(function BuildingPicker({
         </View>
       )}
 
-      {isInputFocused && !value && (
+      {hasRooms && (accessibilityControls || !!value) && (
+        <TouchableOpacity accessibilityRole="button"
+          accessibilityState={{ expanded: auxiliaryVisible }}
+          onPress={() => {
+            if (auxiliaryVisible) {
+              resetRoomSearch();
+              setIsOpen(false);
+              Keyboard.dismiss();
+            } else {
+              resetRoomFocus();
+              setRoomPreview(null);
+              setShowSavedOnly(false);
+              setIsOpen(true);
+              setAuxiliarySearch(true);
+            }
+          }}
+          style={[styles.buildingSelectorButton, accessibleBorder, { backgroundColor: roomSurface }]}>
+          <Text style={[styles.buildingSelectorText, roomText]}>{auxiliaryVisible ? "Close search" : auxiliaryLabel}</Text>
+        </TouchableOpacity>
+      )}
+
+      {auxiliaryVisible && (
+        <TextInput
+          ref={auxiliaryInputRef}
+          accessibilityLabel={auxiliaryLabel}
+          placeholder={auxiliaryLabel}
+          autoFocus
+          value={auxiliaryQuery}
+          editable={!roomPreview}
+          onChangeText={updateAuxiliarySearch}
+          returnKeyType="search"
+          onSubmitEditing={() => Keyboard.dismiss()}
+          placeholderTextColor={theme.dark ? presentation.colors.secondary : "#4B5563"}
+          style={[styles.input, styles.auxiliaryInput, accessibleBorder, roomText,
+            { height: textBoxHeight, backgroundColor: roomSurface, borderWidth: increasedContrast ? 2 : 1 },
+            roomPreview && { display: "none" }]}
+        />
+      )}
+
+      {roomPreview && (
+        <ScrollView style={[...roomPanel, { maxHeight: Math.min(340, windowHeight * .4) }]}
+          contentContainerStyle={styles.roomPreview} keyboardShouldPersistTaps="handled">
+          <View ref={roomFocusTarget} accessible accessibilityRole="header"
+            accessibilityLabel={`${roomTitle(roomPreview)}, ${roomLocation(roomPreview)}`}
+            onLayout={() => onRoomLayout("details")}>
+            <Text style={[roomText, styles.roomTitle]}>{roomTitle(roomPreview)}</Text>
+            <Text style={roomText}>{roomLocation(roomPreview)}</Text>
+          </View>
+          {roomPreview.meaningfulName && <Text style={roomText}>{roomPreview.meaningfulName}</Text>}
+          {!onPlanIndoor || roomPreview.mapping === "unmapped" ? (
+            <Text style={roomText}>Indoor navigation is unavailable.</Text>
+          ) : value ? (
+            <Text style={roomText}>Finish or cancel your outdoor route before starting indoor guidance.</Text>
+          ) : (
+            <Text style={roomText}>Indoor guidance requires a manually selected starting location.</Text>
+          )}
+          <Text style={roomText}>{roomPreview.mapping === "unmapped" ? "Doorway not mapped." : "Doorway mapped."}</Text>
+          <Text style={roomText}>{roomPreview.doorwayAccess === "restricted"
+            ? "Mapped door access is restricted. Wheelchair access is unconfirmed."
+            : roomPreview.doorwayAccess === "unknown"
+            ? "Public and wheelchair access are unconfirmed."
+            : "Wheelchair access is unconfirmed."}</Text>
+          <View style={styles.roomActions}>
+            {onPlanIndoor && !value && roomPreview.mapping !== "unmapped" && (
+              <TouchableOpacity accessibilityRole="button"
+                onPress={() => { Keyboard.dismiss(); onPlanIndoor(roomPreview.destination); }}
+                style={[styles.roomAction, accessibleBorder]}>
+                <Text style={roomText}>Plan indoor route</Text>
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Back to results"
+              onPress={returnToRoomResults} style={[styles.roomAction, accessibleBorder]}>
+              <Text style={roomText}>Back to results</Text>
+            </TouchableOpacity>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Clear room selection"
+              onPress={clearRoomPreview} style={[styles.roomAction, accessibleBorder]}>
+              <Text style={roomText}>Clear room selection</Text>
+            </TouchableOpacity>
+          </View>
+        </ScrollView>
+      )}
+
+      {!roomPreview && !auxiliaryVisible && isInputFocused && !value && (
         <TouchableOpacity
           style={[styles.buildingSelectorButton, increasedContrast && { borderColor: presentation.color(vision.color("#444", "borderColor"), "outline"), borderWidth: 2 }]}
           onPress={() => {
@@ -965,9 +1256,11 @@ export default React.memo(function BuildingPicker({
         </TouchableOpacity>
       )}
 
-      {isInputFocused && isOpen && !value && (
+      {!roomPreview && isOpen && (auxiliaryVisible ? !!normalizeDestinationQuery(typedQuery) : isInputFocused && !value) && (
         <ScrollView
-          style={[styles.dropdown, styles.searchDropdown, accessibleBorder]}
+          ref={resultsScroll}
+          style={[styles.dropdown, styles.searchDropdown, accessibleBorder,
+            auxiliaryVisible && { maxHeight: Math.min(340, windowHeight * .33), backgroundColor: roomSurface }]}
           nestedScrollEnabled
           keyboardShouldPersistTaps="always"
         >
@@ -1054,12 +1347,16 @@ export default React.memo(function BuildingPicker({
               </View>
             )
           ) : (
-            matchingBuildings.map((building) =>
-              renderBuildingRow(
-                building,
-                value === building.id
-              )
-            )
+            <>
+              {exactRoomQuery && renderRoomResults()}
+              {matchingBuildings.map((building) => renderBuildingRow(building, value === building.id))}
+              {!exactRoomQuery && renderRoomResults()}
+              {hasRooms && matchingBuildings.length === 0 && roomResults.length === 0 && (
+                <Text style={[styles.emptyStateText, styles.roomEmpty, roomText]}>
+                  {auxiliaryVisible && value ? "No matching rooms. Try a room number or name." : "No matching destinations."}
+                </Text>
+              )}
+            </>
           )}
         </ScrollView>
       )}
@@ -1279,6 +1576,14 @@ const baseStyles = StyleSheet.create({
     fontWeight: "700",
     marginTop: 1,
   },
+  auxiliaryInput: { marginTop: 8, minHeight: 48, paddingVertical: 8 },
+  roomPreview: { padding: 12, gap: 8 },
+  roomTitle: { fontWeight: "700" },
+  roomRow: { minHeight: 48, paddingHorizontal: 12, paddingVertical: 10, borderBottomWidth: 1, gap: 2 },
+  roomActions: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  roomAction: { minHeight: 48, paddingHorizontal: 12, paddingVertical: 10, borderWidth: 1,
+    borderRadius: 8, justifyContent: "center", maxWidth: "100%" },
+  roomEmpty: { padding: 12 },
   inputWrapper: {
     position: "relative",
     justifyContent: "center",

@@ -28,6 +28,26 @@ function engineHarness() {
   return { engine, spoken, get stops() { return stops; } };
 }
 
+test('field speech observations distinguish queueing, dispatch and native playback callbacks', async () => {
+  const h = engineHarness(), observed = [];
+  const speech = new speechModule.NavigationSpeech(h.engine, () => {}, event => observed.push(event));
+  speech.setMode('tts');
+  speech.setEnabled(true);
+  speech.request('First', 'maneuver');
+  await drain();
+  speech.request('Next', 'maneuver');
+  assert.deepEqual(observed.map(({ event }) => event), ['accepted', 'dispatch', 'queued']);
+  h.spoken[0].options.onStart();
+  h.spoken[0].options.onDone();
+  await drain();
+  assert.deepEqual(observed.map(({ event }) => event), [
+    'accepted', 'dispatch', 'queued', 'playback-start', 'playback-done', 'dispatch',
+  ]);
+  assert.equal(observed[2].id, observed.at(-1).id);
+  assert.equal(observed[0].id, observed[4].id);
+  speech.setEnabled(false);
+});
+
 test('startup is protected; optional guidance is dropped and pending maneuvers stay bounded/latest', async () => {
   const h = engineHarness();
   const speech = new speechModule.NavigationSpeech(h.engine);
@@ -157,6 +177,7 @@ function navigationHarness({ mode = 'standard', reader = false, routing, alert, 
   let accessibilityCalls = 0;
   const module = compile('utils/map-logic.ts', {
     react,
+    '../indoor/automation-session': { fieldGpsWatch: () => undefined, recordAutomation() {} },
     'expo-router': { useFocusEffect: (callback) => react.useEffect(callback, [callback]) },
     '@/context/settings-context': { useSettings: () => ({ batterySaverEnabled: saver, repeatGuidanceEnabled: true, repeatGuidanceSeconds: 9, guidanceDistance: 25, guidanceRate: 1, guidanceVolume: 1, arrivalSpeech: true, arrivalVibration: true, turnVibration: true, rerouteVibration: false, ...preferences, distanceUnits: 'metric', directionStyle: 'natural', navigationMode: mode, deviceAccessibility: { screenReaderEnabled: reader, detectionStatus: { screenReaderEnabled: "available" } } }) },
     // Kept as a trap if a VoiceOver-specific speech branch is reintroduced.

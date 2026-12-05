@@ -2,7 +2,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@latest/dist/leaflet-rotate.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet-rotate@0.6.2/dist/leaflet-rotate.min.js"></script>
   <style>
     html, body, #map {
       margin: 0;
@@ -179,6 +179,244 @@
   <script>
     var map = null;
     var marker = null;
+    var manualIndoorMap = false;
+    var baseTiles = null;
+
+    /* indoor-floor-plan-layer:start (also served to the desktop calibration tool; keep it self-contained ES5) */
+    // A floor-plan image placed by three corner coordinates (top-left, top-right, bottom-left), so a plan rotated
+    // relative to north keeps its proportions. The corners come from a uniform-scale fit, so the image is never
+    // stretched. It lives in the overlay pane, which rotates, pans and zooms with the map like the route line.
+    function floorPlanMatrix(p0, p1, p2, width, height) {
+      return [(p1.x - p0.x) / width, (p1.y - p0.y) / width, (p2.x - p0.x) / height, (p2.y - p0.y) / height, p0.x, p0.y];
+    }
+    function createFloorPlanLayerClass(L) {
+      return L.Layer.extend({
+        initialize: function(imageUrl, corners, widthPx, heightPx, opacity, onImage) {
+          this._url = imageUrl;
+          this._corners = [L.latLng(corners.topLeft), L.latLng(corners.topRight), L.latLng(corners.bottomLeft)];
+          this._width = widthPx;
+          this._height = heightPx;
+          this._opacity = opacity;
+          this._onImage = onImage;
+        },
+        onAdd: function(map) {
+          var image = this._image = L.DomUtil.create('img', 'leaflet-image-layer indoor-floor-plan');
+          var layer = this;
+          if (map.options.zoomAnimation && L.Browser.any3d) L.DomUtil.addClass(image, 'leaflet-zoom-animated');
+          image.alt = '';
+          image.style.position = 'absolute';
+          image.style.left = '0';
+          image.style.top = '0';
+          image.style.width = this._width + 'px';
+          image.style.height = this._height + 'px';
+          image.style.transformOrigin = '0 0';
+          image.style.pointerEvents = 'none';
+          image.style.opacity = this._opacity;
+          image.onload = function() { if (layer._onImage) layer._onImage('loaded', image.naturalWidth, image.naturalHeight); };
+          image.onerror = function() { if (layer._onImage) layer._onImage('error', 0, 0); };
+          image.src = this._url;
+          var pane = map.getPane('overlayPane');
+          pane.insertBefore(image, pane.firstChild);
+          map.on('zoom viewreset moveend', this._update, this);
+          map.on('zoomanim', this._animate, this);
+          this._update();
+        },
+        onRemove: function(map) {
+          map.off('zoom viewreset moveend', this._update, this);
+          map.off('zoomanim', this._animate, this);
+          L.DomUtil.remove(this._image);
+          this._image = null;
+        },
+        setOpacity: function(opacity) {
+          this._opacity = opacity;
+          if (this._image) this._image.style.opacity = opacity;
+        },
+        outline: function() {
+          var c = this._corners;
+          return [c[0], c[1], L.latLng(c[1].lat + c[2].lat - c[0].lat, c[1].lng + c[2].lng - c[0].lng), c[2]];
+        },
+        _update: function() {
+          var map = this._map;
+          this._apply(function(latlng) { return map.latLngToLayerPoint(latlng); });
+        },
+        _animate: function(event) {
+          var map = this._map;
+          this._apply(function(latlng) { return map._latLngToNewLayerPoint(latlng, event.zoom, event.center); });
+        },
+        _apply: function(project) {
+          if (!this._image) return;
+          var m = floorPlanMatrix(project(this._corners[0]), project(this._corners[1]), project(this._corners[2]), this._width, this._height);
+          this._image.style.transform = 'matrix(' + m.join(',') + ')';
+        }
+      });
+    }
+
+    var indoorOverlay = { layer: null, markers: null, savedMaxZoom: undefined, active: false };
+    // config: null to clear, or { imageUri, corners: {topLeft, topRight, bottomLeft}, widthPx, heightPx, opacity,
+    //   fit, maxZoom, points: [{ lat, lng, fittedLat, fittedLng, label, kind }] }.
+    var indoorReviewGroups = {};
+    var indoorReviewStyles = {
+      rooms: { color: '#483586', radius: 5 },
+      nodes: { color: '#14548f', radius: 3 },
+      edges: { color: '#135c36', dashArray: '8 4' },
+      doors: { color: '#8a4400', radius: 5, dashArray: '3 4' },
+      connectors: { color: '#76256a', radius: 8 },
+      entrances: { color: '#00546d', radius: 7, dashArray: '10 4 2 4' },
+      route: { color: '#54269c', radius: 9, weight: 6, pane: 'indoorRoutePane' },
+      positioning: { color: '#07515a', radius: 7, weight: 4, pane: 'indoorPositionPane', dashArray: '4 6' }
+    };
+    var indoorRouteMarkerStyles = {
+      start: { radius: 9, color: '#fff', weight: 2, fillColor: '#54269c' },
+      confirmed: { radius: 10, color: '#fff', weight: 3, fillColor: '#005970' },
+      destination: { radius: 10, color: '#54269c', weight: 4, fillColor: '#fff' },
+      connector: { radius: 11, color: '#2d184d', weight: 3, fillColor: '#fff', dashArray: '3 3' }
+    };
+    function showRoomLabels() {
+      var rooms = indoorReviewGroups.rooms;
+      if (!rooms) return;
+      var used = [];
+      var size = map.getSize();
+      rooms.labels.forEach(function(entry) {
+        var point = map.latLngToContainerPoint(entry.point);
+        var width = Math.max(28, 12 + entry.text.length * 8);
+        var box = { left: point.x - width / 2, right: point.x + width / 2,
+          top: point.y - 31, bottom: point.y - 6 };
+        var visible = box.left >= 0 && box.right <= size.x && box.top >= 0 && box.bottom <= size.y &&
+          !used.some(function(other) {
+            return box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top;
+          });
+        if (visible) {
+          entry.marker.openTooltip();
+          used.push(box);
+        } else entry.marker.closeTooltip();
+      });
+    }
+    window.setIndoorReviewLayers = function(layers) {
+      Object.keys(indoorReviewStyles).forEach(function(key) {
+        var features = layers && layers[key];
+        var previous = indoorReviewGroups[key];
+        var content = features && JSON.stringify(features);
+        if (previous && previous.content === content) return;
+        if (previous) {
+          if (key === "rooms") map.off("moveend rotateend", showRoomLabels);
+          map.removeLayer(previous.group);
+          delete indoorReviewGroups[key];
+        }
+        if (!features || !features.length) return;
+        var group = L.layerGroup();
+        var labels = [];
+        var style = indoorReviewStyles[key];
+        if (style.pane && !map.getPane(style.pane)) {
+          // This parent is the rotation plugin's rotating pane on a rotatable map.
+          map.createPane(style.pane, map.getPane('overlayPane').parentElement).style.zIndex = key === 'positioning' ? '431' : '430';
+        }
+        var pane = style.pane || 'overlayPane';
+        var route = key === 'route';
+        var weight = style.weight || 3;
+        function drawLine(feature, color, width, dashArray) {
+          var options = { color: color, weight: width, pane: pane, interactive: false, dashArray: dashArray };
+          if (route) options.smoothFactor = 0; // Keep every graph vertex at all zoom levels.
+          L.polyline(feature.points, options).addTo(group);
+        }
+        if (route) features.forEach(function(feature) {
+          if (feature.type === 'line') drawLine(feature, '#fff', weight + 3);
+        });
+        features.forEach(function(feature) {
+          if (feature.type === 'line') {
+            if (!route) drawLine(feature, '#fff', weight + 3, key === 'positioning' && !feature.heading ? style.dashArray : undefined);
+            drawLine(feature, route && feature.completed ? '#515769' : style.color, weight,
+              route && feature.completed ? '6 5' : feature.scoped ? '2 5' : feature.heading ? undefined : style.dashArray);
+            return;
+          }
+          var markerOptions = { radius: style.radius, color: '#fff', weight: 2,
+            fillColor: feature.unresolved ? "#fff" : style.color, fillOpacity: 1,
+            pane: pane, interactive: !!feature.label };
+          if (route && feature.routeMarker) L.Util.extend(markerOptions, indoorRouteMarkerStyles[feature.routeMarker]);
+          if (key === 'positioning' && feature.estimate) {
+            L.circleMarker(feature.point, { radius: 12, color: '#fff', weight: 6, fill: false, pane: pane, interactive: false }).addTo(group);
+            L.Util.extend(markerOptions, { radius: 12, color: style.color, weight: 3, fill: false, dashArray: '3 3' });
+          }
+          var marker = L.circleMarker(feature.point, markerOptions).addTo(group);
+          if (feature.label) {
+            var label = document.createElement('span');
+            label.textContent = feature.label;
+            marker.bindTooltip(label, { direction: 'top', offset: [0, -6], permanent: key === 'positioning' && !feature.estimate });
+            if (key === 'rooms') labels.push({ marker: marker, point: feature.point, text: feature.label });
+            marker.on('click', function() {
+              if (key === 'rooms') labels.forEach(function(entry) { entry.marker.closeTooltip(); });
+              marker.openTooltip();
+            });
+          }
+        });
+        group.addTo(map);
+        indoorReviewGroups[key] = { group: group, content: content, labels: labels };
+        if (key === 'rooms' && labels.length) {
+          map.on('moveend rotateend', showRoomLabels);
+          showRoomLabels();
+        }
+      });
+    };
+    window.setIndoorOverlay = function(config) {
+      if (!map) { window.pendingIndoorOverlay = config; return; }
+      var post = function(message) {
+        if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(message));
+      };
+      var sameImage = config && indoorOverlay.layer && indoorOverlay.layer._url === config.imageUri &&
+        indoorOverlay.width === config.widthPx && indoorOverlay.height === config.heightPx &&
+        indoorOverlay.corners === JSON.stringify(config.corners);
+      if (!sameImage && indoorOverlay.layer) map.removeLayer(indoorOverlay.layer);
+      if (indoorOverlay.markers) map.removeLayer(indoorOverlay.markers);
+      if (!sameImage) indoorOverlay.layer = null;
+      indoorOverlay.markers = null;
+      if (!config) {
+        if (indoorOverlay.active) {
+          // Restore the outdoor zoom range exactly as it was.
+          map.options.maxZoom = indoorOverlay.savedMaxZoom;
+          if (baseTiles) baseTiles.options.maxNativeZoom = undefined;
+          map.fire('zoomlevelschange');
+          if (map.getZoom() > map.getMaxZoom()) map.setZoom(map.getMaxZoom());
+          indoorOverlay.active = false;
+        }
+        window.setIndoorReviewLayers(null);
+        post({ type: 'INDOOR_OVERLAY', state: 'cleared' });
+        return;
+      }
+      if (!indoorOverlay.active) {
+        indoorOverlay.savedMaxZoom = map.options.maxZoom;
+        indoorOverlay.active = true;
+      }
+      // Indoor detail needs closer zoom than map tiles provide; tiles are scaled beyond their native zoom.
+      if (baseTiles) baseTiles.options.maxNativeZoom = 19;
+      map.setMaxZoom(config.maxZoom || 22);
+      if (sameImage) {
+        indoorOverlay.layer.setOpacity(config.opacity == null ? 0.85 : config.opacity);
+      } else {
+        indoorOverlay.width = config.widthPx;
+        indoorOverlay.height = config.heightPx;
+        indoorOverlay.corners = JSON.stringify(config.corners);
+        var FloorPlanLayer = createFloorPlanLayerClass(L);
+        indoorOverlay.layer = new FloorPlanLayer(config.imageUri, config.corners, config.widthPx, config.heightPx,
+          config.opacity == null ? 0.85 : config.opacity, function(state, naturalWidth, naturalHeight) {
+            post({ type: 'INDOOR_OVERLAY', state: state, naturalWidth: naturalWidth, naturalHeight: naturalHeight });
+          }).addTo(map);
+      }
+      indoorOverlay.markers = L.layerGroup();
+      (config.points || []).forEach(function(point) {
+        if (point.fittedLat != null) {
+          L.polyline([[point.fittedLat, point.fittedLng], [point.lat, point.lng]], { color: '#b00020', weight: 2, interactive: false })
+            .addTo(indoorOverlay.markers);
+        }
+        L.circleMarker([point.lat, point.lng], {
+          radius: 6, color: '#ffffff', weight: 2, fillColor: point.kind === 'entrance' ? '#005a9c' : point.kind === 'indoor-entrance' ? '#1b6e2e' : '#b00020', fillOpacity: 1, interactive: true
+        }).bindTooltip(point.label, { direction: 'top', offset: [0, -6] }).addTo(indoorOverlay.markers);
+      });
+      indoorOverlay.markers.addTo(map);
+      if (config.fit) {
+        window.manualCameraExploration = true;
+        map.fitBounds(L.latLngBounds(indoorOverlay.layer.outline()), { padding: [24, 24], animate: !window.reduceMotionEnabled });
+      }
+    };
+    /* indoor-floor-plan-layer:end */
     var circle = null;
     var remainingPolyline = null;
     var remainingOutline = null;
@@ -527,9 +765,11 @@
       userLng,
       accuracy,
       route,
-      accessibilityMode
+      accessibilityMode,
+      manualIndoor
     ) {
       if (map) return;
+      manualIndoorMap = !!manualIndoor;
 
       map = L.map('map', {
         zoomControl: false,
@@ -538,7 +778,7 @@
         shiftKeyRotate: true
       }).setView([centerLat, centerLng], 16);
 
-      L.tileLayer(
+      baseTiles = L.tileLayer(
         'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
         {
           maxZoom: 19,
@@ -553,22 +793,24 @@
         }
       }, 250);
 
-      marker = L.circleMarker([userLat, userLng], {
+      if (!manualIndoorMap) {
+        marker = L.circleMarker([userLat, userLng], {
         radius: 8,
         color: '#fffdf8',
         fillColor: '#e06b3c',
         fillOpacity: 1,
         weight: 3
-      }).addTo(map);
+        }).addTo(map);
 
-      circle = L.circle([userLat, userLng], {
+        circle = L.circle([userLat, userLng], {
         radius: accuracy,
         color: '#e06b3c',
         fillColor: '#e06b3c',
         fillOpacity: 0.3
-      }).addTo(map);
+        }).addTo(map);
+      }
 
-      routeData = route;
+      routeData = manualIndoorMap ? null : route;
 
       if (routeData) {
         initRoute(routeData, userLat, userLng);
@@ -628,8 +870,8 @@
           );
 
           container.type = 'button';
-          container.setAttribute('aria-label', 'Compass');
-          container.setAttribute('aria-pressed', 'false');
+          container.setAttribute('aria-label', manualIndoorMap ? 'Rotate map north' : 'Compass');
+          if (!manualIndoorMap) container.setAttribute('aria-pressed', 'false');
 
           var compassSize = accessibilityMode ? 48 : 32;
 
@@ -648,6 +890,7 @@
             L.DomEvent.preventDefault(e);
 
             cancelBearingAnimations();
+            if (manualIndoorMap) { smoothRotateToZero(); return; }
             isHeadingFocused = !isHeadingFocused;
 
             container.setAttribute(
@@ -790,6 +1033,11 @@
       });
       map.on('zoomend moveend', function() { reportCamera('CAMERA_STATE'); });
       reportCamera('MAP_READY');
+      if (window.pendingIndoorOverlay !== undefined) {
+        var pendingOverlay = window.pendingIndoorOverlay;
+        window.pendingIndoorOverlay = undefined;
+        window.setIndoorOverlay(pendingOverlay);
+      }
 
       updateControlPositions(!!routeData);
     };
@@ -847,6 +1095,7 @@
      * Sets heading focus state.
      */
     window.setHeadingFocus = function(focused) {
+      if (manualIndoorMap) return;
       cancelBearingAnimations();
       isHeadingFocused = focused;
 
@@ -1017,7 +1266,7 @@
       acc,
       newRoute
     ) {
-      if (!map) return;
+      if (!map || manualIndoorMap) return;
 
       var userLatLng = [userLat, userLng];
 
@@ -1112,6 +1361,10 @@
     /**
      * Recenters the map on the user.
      */
+    window.recenterIndoor = function(latitude, longitude) {
+      if (map && manualIndoorMap) map.panTo([latitude, longitude], { animate: !window.reduceMotionEnabled });
+    };
+
     window.resetView = function() {
       if (map && marker) {
         map.panTo(marker.getLatLng(), {
@@ -1137,7 +1390,7 @@
 
       // Native summary measurements are in the same viewport as this WebView.
       // Keep the existing idle/active anchors, but clear the actual summary.
-      var top = hasRoute ? Math.max(150, summaryClearance) : 60;
+      var top = manualIndoorMap ? 12 : hasRoute ? Math.max(150, summaryClearance) : 60;
       var topPosition = top + 'px';
       if (rightControlContainer) rightControlContainer.style.top = topPosition;
       if (leftControlContainer) leftControlContainer.style.top = topPosition;
