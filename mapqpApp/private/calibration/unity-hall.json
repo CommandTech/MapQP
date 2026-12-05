@@ -1,0 +1,41 @@
+{
+  "buildingId": "unity-hall",
+  "revision": "2026-12-03-derived-1",
+  "name": "Unity Hall",
+  "outdoorBuildingName": "Unity Hall",
+  "note": "Preliminary package derived from existing data (OpenStreetMap footprint, shared shafts on the plans, outdoor entrance names). Calibration only: no rooms, hallways or routes are mapped. See private/docs/unity-hall-calibration.md.",
+  "footprint": {
+    "source": "OpenStreetMap way 988097287 \"Unity Hall\" (version 11, 2022-12-06; retrieved 2026-12-03 from api.openstreetmap.org; © OpenStreetMap contributors, ODbL; no source tag, presumably traced from aerial imagery)",
+    "estimatedAccuracyMeters": 3,
+    "coordinates": [[42.2738254,-71.8056928],[42.2737127,-71.8057146],[42.2736637,-71.805724],[42.2736661,-71.8057454],[42.2736325,-71.8057521],[42.2736239,-71.8058083],[42.2735508,-71.8058226],[42.2736187,-71.806455],[42.2736515,-71.8064488],[42.2736852,-71.8066634],[42.273692,-71.8067066],[42.2737455,-71.8066955],[42.273798,-71.8066846],[42.2738211,-71.80668],[42.2738162,-71.8066364],[42.2737921,-71.806421],[42.2739017,-71.8063995],[42.2738827,-71.8062226],[42.273881,-71.8062077],[42.2738792,-71.8061909],[42.2738726,-71.8061291],[42.2738632,-71.8060415],[42.2738339,-71.8057684]]
+  },
+  "anchorFloor": "floor-5",
+  "featureColors": { "stairs": [216, 216, 216], "elevator": [200, 208, 216] },
+  "sharedFeatures": { "elevator-e2": "elevator", "elevator-e1": "elevator", "stair-a": "stairs", "stair-b": "stairs" },
+  "floors": [
+    { "id": "floor-1", "ordinal": 1, "label": "Floor 1", "asset": "unity-hall/floor-1",
+      "features": { "elevator-e2": [556, 232], "elevator-e1": [603, 232], "stair-a": [72, 309], "stair-b": [579, 500] } },
+    { "id": "floor-2", "ordinal": 2, "label": "Floor 2", "asset": "unity-hall/floor-2",
+      "features": { "elevator-e2": [560, 228], "elevator-e1": [607, 228], "stair-a": [76, 305], "stair-b": [583, 496] } },
+    { "id": "floor-3", "ordinal": 3, "label": "Floor 3", "asset": "unity-hall/floor-3",
+      "features": { "elevator-e2": [746, 293], "elevator-e1": [805, 293], "stair-a": [132, 391], "stair-b": [775, 632] } },
+    { "id": "floor-4", "ordinal": 4, "label": "Floor 4", "asset": "unity-hall/floor-4",
+      "features": { "elevator-e2": [696, 267], "elevator-e1": [752, 267], "stair-a": [113, 360], "stair-b": [723, 588] } },
+    { "id": "floor-5", "ordinal": 5, "label": "Floor 5", "asset": "unity-hall/floor-5",
+      "features": { "elevator-e2": [555, 219], "elevator-e1": [602, 219], "stair-a": [71, 297], "stair-b": [578, 487] } }
+  ],
+  "entrances": [
+    { "id": "entrance-floor-1", "outdoorEntranceName": "Floor 1 Entrance", "floor": "floor-1", "px": [118, 248],
+      "node": "unity-hall-entrance-floor-1", "accessibility": "unknown",
+      "doorway": "dotted exterior doorway of the vestibule at the image's left edge" },
+    { "id": "entrance-north-boynton-lot", "outdoorEntranceName": "North Boyton Lot Entrance", "floor": "floor-1", "px": [630, 530],
+      "node": "unity-hall-entrance-north-boynton-lot", "accessibility": "unknown",
+      "doorway": "dotted exterior doorway in the bottom wall, beside stair B" },
+    { "id": "entrance-floor-2-side", "outdoorEntranceName": "Floor 2 Side Entrance", "floor": "floor-2", "px": [486, 41],
+      "node": "unity-hall-entrance-floor-2-side", "accessibility": "unknown",
+      "doorway": "dotted exterior doorway in the top wall" },
+    { "id": "entrance-floor-5", "outdoorEntranceName": "Floor 5 Entrance", "floor": "floor-5", "px": [1256, 288],
+      "node": "unity-hall-entrance-floor-5", "accessibility": "unknown",
+      "doorway": "dotted double doorway in the right wall" }
+  ]
+}

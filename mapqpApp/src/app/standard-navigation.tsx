@@ -25,9 +25,13 @@ import { File, Paths } from "expo-file-system";
 
 import { TemporarySessionNotice } from "../components/temporary-session-notice";
 import BuildingPicker from "../components/building-picker";
-import { prepareIndoorLaunch } from "../indoor/indoor-launch";
 import { onJourneyNavigationEvent, useCombinedJourney } from "../hooks/use-combined-journey";
 import JourneyPanel from "../components/journey-panel";
+import { loadPrivateIndoorData } from "../indoor/private-data";
+import { usePressureFloorReference } from "../hooks/use-pressure-floor-reference";
+import { EmbeddedIndoorGuidance, type IndoorLaunch, type IndoorSummary } from "../components/indoor-navigation-panel";
+import type { IndoorMapOverlay } from "../components/location-map";
+import type { IndoorReviewLayers } from "../indoor/review-layers";
 import { MAP_CONTROLS_HEIGHT } from "../components/map-controls";
 import { combinedPlannerMaxHeight } from "../indoor/journey-panel-layout";
 import { publishRawFix } from "../indoor/raw-location";
@@ -149,8 +153,19 @@ export default function Home() {
     setShowRecenter,
     activeTargetKey,
   } = useMapNavigation(buildings, { onJourneyEvent: onJourneyNavigationEvent, onRawFix: publishRawFix });
+  const pressureFloor = usePressureFloorReference(focused && __DEV__ && !!loadPrivateIndoorData().pressureProfiles?.length);
+  const [manualIndoorLaunch, setManualIndoorLaunch] = useState<IndoorLaunch>();
+  const startInside = useCallback((destination: IndoorLaunch["destination"], origins?: IndoorLaunch["origins"]) => {
+    setManualIndoorLaunch({ destination, mode: "standard", origins });
+  }, []);
   const journey = useCombinedJourney({ coordinates, activeTargetKey, handleDestinationChange, handleCancelRoute, navigationSpeech },
-    buildings, "standard", focused);
+    buildings, focused, startInside);
+  const [indoorSummary, setIndoorSummary] = useState<IndoorSummary | null>(null);
+  const [indoorMap, setIndoorMap] = useState<{ overlay: IndoorMapOverlay | null; layers?: IndoorReviewLayers }>({ overlay: null });
+  const updateIndoorMap = useCallback((overlay: IndoorMapOverlay | null, layers?: IndoorReviewLayers) => {
+    setIndoorMap({ overlay, layers });
+  }, []);
+  const embeddedIndoor = !!manualIndoorLaunch || (journey.owns && ["handoff", "indoor", "arrived"].includes(journey.journey.phase));
 
   const [directionsExpanded, setDirectionsExpanded] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
@@ -232,7 +247,7 @@ export default function Home() {
   return (
     <SafeAreaView style={styles.container} onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}>
       {focused && <StatusBar style={theme.dark ? "light" : "dark"} animated={false} />}
-      {route && (
+      {((!embeddedIndoor && route) || (embeddedIndoor && indoorSummary)) && (
         <View
           onLayout={(event) => setSummaryBottom(event.nativeEvent.layout.y + event.nativeEvent.layout.height)}
           style={[
@@ -255,7 +270,7 @@ export default function Home() {
             expanded={directionsExpanded}
             onToggleDirections={() => setDirectionsExpanded((previous) => !previous)}
             instruction={
-              nextStep
+              embeddedIndoor ? indoorSummary!.instruction : nextStep
                 ? formatInstructionWithDistance(
                     formatDirectionInstruction(nextStep, directionStyle),
                     distToNextStepMeters,
@@ -270,7 +285,7 @@ export default function Home() {
               maxFontSizeMultiplier={2.5}
               style={[styles.boldText, { fontSize: 22 * fontSize, fontWeight: "bold" }]}
             >
-              {nextStep
+              {embeddedIndoor ? indoorSummary!.instruction : nextStep
                 ? formatInstructionWithDistance(
                     formatDirectionInstruction(nextStep, directionStyle),
                     distToNextStepMeters,
@@ -287,7 +302,7 @@ export default function Home() {
                 { fontSize: 16 * fontSize, fontWeight: emphasizedText ? "bold" : "normal", color: presentation.color(vision.color(increasedContrast ? "#111" : "#555", "color"), "secondary") },
               ]}
             >
-              {formatDistance(route.distance, distanceUnits)} total • {formatDuration(route.duration)}{" \u00b7 Arrive "}{formatArrivalTime(route.arrivalTime)}
+              {formatDistance(embeddedIndoor ? indoorSummary!.meters : route!.distance, distanceUnits)} total • {formatDuration(embeddedIndoor ? indoorSummary!.seconds : route!.duration)}{" \u00b7 Arrive "}{formatArrivalTime(embeddedIndoor ? Date.now() + indoorSummary!.seconds * 1000 : route!.arrivalTime)}
             </Text>
           </CurrentNavigationSummary>
           {directionsExpanded && (
@@ -302,9 +317,13 @@ export default function Home() {
                 keyboardShouldPersistTaps="always"
                 showsVerticalScrollIndicator
               >
-                {upcomingSteps.map((step, index) => {
+                {embeddedIndoor ? indoorSummary!.directions.slice(indoorSummary!.currentIndex).map((direction, index) => (
+                  <View key={index} style={[styles.directionItem, { borderBottomColor: presentation.color(vision.color(increasedContrast ? "#aaa" : "#eee", "borderBottomColor"), "divider") }]}>
+                    <Text maxFontSizeMultiplier={2.5} style={[styles.directionInstruction, { fontSize: 19 * fontSize }]}>{direction}</Text>
+                  </View>
+                )) : upcomingSteps.map((step, index) => {
                   const distance = getDistanceToStepPoint(
-                    route.geometry,
+                    route!.geometry,
                     currentRouteIndex,
                     step.pointIndex,
                     coordinates?.latitude,
@@ -334,7 +353,7 @@ export default function Home() {
                     </View>
                   );
                 })}
-                {upcomingSteps.length === 0 && (
+                {!embeddedIndoor && upcomingSteps.length === 0 && (
                   <View style={[styles.directionItem, { borderBottomColor: presentation.color(vision.color(increasedContrast ? "#aaa" : "#eee", "borderBottomColor"), "divider") }]}>
                     <Text
                       key={`nav-text-4-${fontSize}-${fontScale}-${textRefresh}`}
@@ -362,7 +381,7 @@ export default function Home() {
                     { marginTop: 10, fontSize: 16 * fontSize, fontWeight: emphasizedText ? "bold" : "normal", color: presentation.color(vision.color(increasedContrast ? "#111" : "#555", "color"), "secondary") },
                   ]}
                 >
-                  {formatDistance(route.distance, distanceUnits)} • {formatDuration(route.duration)} left{" \u00b7 Arrive "}{formatArrivalTime(route.arrivalTime)}
+                  {formatDistance(embeddedIndoor ? indoorSummary!.meters : route!.distance, distanceUnits)} • {formatDuration(embeddedIndoor ? indoorSummary!.seconds : route!.duration)} left{" \u00b7 Arrive "}{formatArrivalTime(embeddedIndoor ? Date.now() + indoorSummary!.seconds * 1000 : route!.arrivalTime)}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -408,6 +427,10 @@ export default function Home() {
           </View>
         ) : (
           <LocationMap
+            indoorOverlay={embeddedIndoor ? indoorMap.overlay : null}
+            indoorReviewLayers={embeddedIndoor ? indoorMap.layers : undefined}
+            manualIndoor={embeddedIndoor}
+            trackUserIndoors
             latitude={showRecenter ? mapCenter.latitude : (coordinates?.latitude ?? mapCenter.latitude)}
             longitude={showRecenter ? mapCenter.longitude : (coordinates?.longitude ?? mapCenter.longitude)}
             userLatitude={coordinates?.latitude}
@@ -419,7 +442,8 @@ export default function Home() {
             heading={currentHeading}
             route={route}
             directionsExpanded={directionsExpanded}
-            controlsTop={route ? summaryBottom + 12 : 132}
+            hasIndoorDirections={embeddedIndoor && !!indoorSummary}
+            controlsTop={embeddedIndoor && indoorSummary ? summaryBottom + 12 : route ? summaryBottom + 12 : 132}
             onControlsTopOccupiedChange={boundJourneyPanel ? setMapControlsTop : undefined}
             controlsBottom={plannerHeight + keyboardHeight + recenterClearance}
             recenterSignal={recenterSignal}
@@ -459,20 +483,29 @@ export default function Home() {
           </TouchableOpacity>
         </RecenterOverlay>
         <JourneyPanel journey={journey} hasLocation={!!coordinates} bounded={boundJourneyPanel} />
+        {embeddedIndoor && <EmbeddedIndoorGuidance key={manualIndoorLaunch ? `manual:${manualIndoorLaunch.destination.roomId}` : journey.journey.id}
+          combined={manualIndoorLaunch ? undefined : journey.journey} launch={manualIndoorLaunch} onMapData={updateIndoorMap}
+          onClose={() => setManualIndoorLaunch(undefined)} onSummary={setIndoorSummary}
+          estimatePressureFloor={pressureFloor.estimateFloor} confirmPressureFloor={pressureFloor.confirmFloor}
+          pressureVersion={pressureFloor.version} />}
         <BuildingPicker
           dismissSignal={pickerDismissSignal}
           onPickerTransition={onPickerTransition}
           navigationSpeech={navigationSpeech} onVoiceListeningChange={onVoiceListeningChange}
           buildings={buildings}
           value={destinationBuilding}
-          onChange={journey.onPickerChange}
-          onCancel={journey.onPickerCancel}
-          onSelectRoom={journey.roomsAvailable ? journey.startRoom : undefined}
-          valueLabel={journey.destinationLabel}
+          onChange={(id) => { setManualIndoorLaunch(undefined); journey.onPickerChange(id); }}
+          onCancel={() => { setManualIndoorLaunch(undefined); journey.onPickerCancel(); }}
+          onSelectRoom={journey.roomsAvailable ? (result) => { setManualIndoorLaunch(undefined); return journey.startRoom(result); } : undefined}
+          valueLabel={journey.destinationLabel ?? (manualIndoorLaunch ? (() => {
+            const pkg = loadPrivateIndoorData().packages.find((entry) => entry.buildingId === manualIndoorLaunch.destination.buildingId);
+            const room = pkg?.rooms.find((entry) => entry.id === manualIndoorLaunch.destination.roomId);
+            return pkg && room ? `${pkg.name} Room ${room.number}` : undefined;
+          })() : undefined)}
           onPlanIndoor={__DEV__ ? (destination) => {
-            if (!route && prepareIndoorLaunch({ destination, mode: "standard" }, destinationBuilding, __DEV__)) {
-              router.push("/indoor-guidance");
-            }
+            if (route || destinationBuilding || !destination.doorwayIds.length) return false;
+            startInside(destination);
+            return true;
           } : undefined}
           placeholder="Search WPI destinations..."
         />

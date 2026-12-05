@@ -9,10 +9,12 @@ import type { PositionEstimate } from "../indoor/indoor-positioning";
 import type { initialIndoorProgress } from "../indoor/indoor-progress";
 import { floorOverlayInput } from "../indoor/private-data";
 import { floorRouteFeatures, positioningFeatures, type ReviewFeature } from "../indoor/review-layers";
+import type { IndoorReviewLayers } from "../indoor/review-layers";
 import LocationMap, { type IndoorMapOverlay } from "./location-map";
 
 export default function IndoorGuidanceMap({ pkg, floor, images, journey, recenter, estimate, positioningDoors, correctedLocation, extraFeatures,
-  accessibilityMode, onOpenSettings, onToggleMute }: {
+  accessibilityMode, onOpenSettings, onToggleMute, onMapData }: {
+  onMapData?: (overlay: IndoorMapOverlay | null, layers?: IndoorReviewLayers) => void;
   pkg: BuildingPackage;
   floor: BuildingPackage["floors"][number];
   images: Record<string, number>;
@@ -47,7 +49,7 @@ export default function IndoorGuidanceMap({ pkg, floor, images, journey, recente
   }, [asset]);
   const overlay = useMemo<IndoorMapOverlay | null>(() => placed.placed && image?.asset === asset && image?.uri ?
     { imageUri: image.uri, corners: placed.alignment.corners, widthPx: placed.plan.widthPx,
-      heightPx: placed.plan.heightPx, fitKey: 1 } : null, [asset, image, placed]);
+      heightPx: placed.plan.heightPx, opacity: 1, dimOutside: true, fitKey: 1 } : null, [asset, image, placed]);
   const center = placed.placed ? placed.alignment.pixelToLatLng([placed.plan.widthPx / 2, placed.plan.heightPx / 2])
     : journey?.confirmed ?? pkg.nodes[0];
   const routeFeatures = useMemo(() => journey ? floorRouteFeatures(journey.route, floor.id,
@@ -57,6 +59,11 @@ export default function IndoorGuidanceMap({ pkg, floor, images, journey, recente
   const layers = useMemo(() => routeFeatures || positioningDoors?.length || extraFeatures?.length ?
     { route: routeFeatures, positioning: [...positioningFeatures(floor.id, estimate, positioningDoors), ...(extraFeatures ?? [])] } : undefined,
   [routeFeatures, floor.id, estimate, positioningDoors, extraFeatures]);
+  useEffect(() => {
+    onMapData?.(overlay, layers);
+  }, [onMapData, overlay, layers]);
+  useEffect(() => () => { onMapData?.(null); }, [onMapData]);
+  if (onMapData) return null;
   if (!center || !placed.placed || asset === undefined || (image?.asset === asset && !image?.uri)) {
     return <Text accessibilityRole="alert">Floor plan unavailable. Follow the instructions below.</Text>;
   }

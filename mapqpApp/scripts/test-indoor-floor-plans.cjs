@@ -50,6 +50,7 @@ function fakeLeaflet() {
     latLngBounds: (points) => ({ points }),
     layerGroup: () => layer('group'),
     polyline: (latlngs, options) => ({ ...layer('polyline'), latlngs, options }),
+    polygon: (latlngs, options) => ({ ...layer('polygon'), latlngs, options }),
     circleMarker: (latlng, options) => ({ ...layer('circle'), latlng, options }),
     DomUtil: {
       create: (tag, className) => ({ tag, className, style: {}, classes: className.split(' ') }),
@@ -153,6 +154,21 @@ test('the overlay matrix maps the image corners to the fitted corners without st
   const xAxis = { x: a * k, y: b }, yAxis = { x: c * k, y: d };
   assert.ok(Math.abs(xAxis.x * yAxis.x + xAxis.y * yAxis.y) / (Math.hypot(xAxis.x, xAxis.y) * Math.hypot(yAxis.x, yAxis.y)) < 1e-3, 'no skew');
   assert.ok(Math.abs(Math.hypot(xAxis.x, xAxis.y) / Math.hypot(yAxis.x, yAxis.y) - 1) < 1e-3, 'same scale on both axes');
+});
+
+test('indoor dimming follows the rotating map, leaves a floor-plan cutout, and is removed on exit', () => {
+  const { map, pane, window } = fakeLeaflet();
+  const corners = { topLeft: { lat: 1, lng: 1 }, topRight: { lat: 1, lng: 2 }, bottomLeft: { lat: 0.5, lng: 1 } };
+  window.setIndoorOverlay({ imageUri: 'plan', corners, widthPx: 200, heightPx: 100, dimOutside: true });
+  const dimPane = map.getPane('indoorDimPane');
+  const mask = map.layers.find((entry) => entry.kind === 'polygon');
+  assert.equal(dimPane.parentElement, pane.parentElement);
+  assert.equal(dimPane.style.zIndex, '399');
+  assert.equal(mask.options.fillOpacity, 0.5);
+  assert.equal(mask.options.fillRule, 'evenodd');
+  assert.equal(mask.latlngs[1].length, 4);
+  window.setIndoorOverlay(null);
+  assert.ok(!map.layers.includes(mask));
 });
 
 test('the floor-plan layer sits under route lines, follows zoom animation, and cleans up', () => {

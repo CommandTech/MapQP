@@ -11,6 +11,7 @@ export type RoomSearchResult = {
   floorLabel: string;
   mapping: "unmapped" | "preliminary" | "field-verified";
   doorwayAccess: Access;
+  entranceRouteMapped: boolean;
   meaningfulName?: string;
 };
 
@@ -37,6 +38,36 @@ export function buildRoomCatalog(packages: readonly BuildingPackage[]): RoomCata
     const initialism = words.length > 1 ? words.map((word) => word[0]).join("") : "";
     const floors = new Map(pkg.floors.map((floor) => [floor.id, floor]));
     const nodes = new Map(pkg.nodes.map((node) => [node.id, node]));
+    // Reachability is structural: user preferences and live conditions can still rule out a mapped route.
+    const adjacency = new Map<string, { to: string; rooms?: string[] }[]>();
+    const connect = (from: string, to: string, rooms?: string[]) => {
+      const list = adjacency.get(from) ?? [];
+      list.push({ to, rooms });
+      adjacency.set(from, list);
+    };
+    for (const edge of pkg.edges) {
+      const from = nodes.get(edge.from), to = nodes.get(edge.to);
+      if (!from || !to || edge.access === "restricted" || from.access === "restricted" || to.access === "restricted") continue;
+      connect(edge.from, edge.to, edge.destinationRooms);
+      if (!edge.oneWay) connect(edge.to, edge.from, edge.destinationRooms);
+    }
+    const hasEntranceRoute = (roomId: string, doorIds: readonly string[]) => {
+      const destinations = new Set(doorIds);
+      const queue = pkg.entrances.flatMap(entrance => nodes.get(entrance.node)?.access === "restricted" ? [] :
+        nodes.has(entrance.node) ? [{ id: entrance.node, scoped: false }] : []);
+      const seen = new Set(queue.map(item => `${item.id}:0`));
+      for (let index = 0; index < queue.length; index++) {
+        const current = queue[index];
+        if (destinations.has(current.id)) return true;
+        for (const edge of adjacency.get(current.id) ?? []) {
+          if (edge.rooms ? !edge.rooms.includes(roomId) : current.scoped) continue;
+          const scoped = !!edge.rooms;
+          const key = `${edge.to}:${scoped ? 1 : 0}`;
+          if (!seen.has(key)) { seen.add(key); queue.push({ id: edge.to, scoped }); }
+        }
+      }
+      return false;
+    };
     const rooms = pkg.rooms.flatMap((room): RoomSearchResult[] => {
       const floor = floors.get(room.floor);
       if (!floor) return [];
@@ -55,6 +86,7 @@ export function buildRoomCatalog(packages: readonly BuildingPackage[]): RoomCata
         destination: { kind: "room", buildingId: pkg.buildingId, roomId: room.id, floorId: floor.id,
           doorwayIds: doors.map((door) => door.id) },
         room, buildingName: pkg.name, floorLabel, doorwayAccess, meaningfulName,
+        entranceRouteMapped: hasEntranceRoute(room.id, doors.map(door => door.id)),
         mapping: doors.length ? pkg.mapping?.status ?? "preliminary" : "unmapped",
       }];
     });

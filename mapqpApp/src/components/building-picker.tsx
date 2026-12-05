@@ -18,6 +18,7 @@ import {
   Pressable,
   useWindowDimensions,
   ScrollView,
+  SectionList,
   StyleSheet,
   Text,
   TextInput,
@@ -50,8 +51,11 @@ try {
 
 const RECENT_SEARCHES_STORAGE_KEY = "wpi_map_recent_searches";
 const SAVED_LOCATIONS_STORAGE_KEY = "wpi_map_saved_locations";
+const SAVED_ROOMS_STORAGE_KEY = "wpi_map_saved_rooms";
 const ROOM_RESULT_PAGE_SIZE = 12;
 const ROOM_VOICE_HINT = "Use text search to find that room.";
+
+type RecentDestination = string | { kind: "room"; buildingId: string; roomId: string };
 
 function roomResultKey({ destination }: RoomSearchResult) {
   return JSON.stringify([destination.buildingId, destination.roomId]);
@@ -62,7 +66,7 @@ type BuildingPickerProps = {
   value: string;
   onChange: (buildingId: string) => void;
   onCancel: () => void;
-  onPlanIndoor?: (destination: Extract<Destination, { kind: "room" }>) => void;
+  onPlanIndoor?: (destination: Extract<Destination, { kind: "room" }>) => boolean;
   // Combined journeys (development builds): selecting a mapped room starts planning directly. Returns false to fall
   // back to the room preview.
   onSelectRoom?: (result: RoomSearchResult) => boolean;
@@ -137,14 +141,30 @@ export default React.memo(function BuildingPicker({
     (building) => building.id === value
   );
 
+  const hasSelectedDestination = !!(value || valueLabel);
   const [query, setQuery] = useState(selectedBuilding?.name ?? "");
   const [auxiliarySearch, setAuxiliarySearch] = useState(false);
   const [auxiliaryQuery, setAuxiliaryQuery] = useState("");
+  const [chooserBuilding, setChooserBuilding] = useState<Building | null>(null);
+  const pendingModalRoom = useRef<RoomSearchResult | null>(null);
   const [roomPreview, setRoomPreview] = useState<RoomSearchResult | null>(null);
   const [roomLimit, setRoomLimit] = useState(ROOM_RESULT_PAGE_SIZE);
   const catalog = useMemo(() => buildRoomCatalog(loadPrivateIndoorData().packages), []);
-  const hasRooms = catalog.some(({ rooms }) => rooms.length > 0);
-  const auxiliaryVisible = hasRooms && auxiliarySearch && (accessibilityControls || !!value);
+  const roomsByBuilding = useMemo(() => {
+    const buildings = new Map<string, Map<string, { title: string; data: RoomSearchResult[] }>>();
+    for (const { rooms } of catalog) for (const room of rooms) {
+      let floors = buildings.get(room.destination.buildingId);
+      if (!floors) buildings.set(room.destination.buildingId, floors = new Map());
+      let floor = floors.get(room.destination.floorId);
+      if (!floor) floors.set(room.destination.floorId, floor = { title: room.floorLabel, data: [] });
+      floor.data.push(room);
+    }
+    return new Map(Array.from(buildings, ([id, floors]) => [id, Array.from(floors.values(), (floor) => ({
+      ...floor, data: floor.data.sort((a, b) => a.room.number.localeCompare(b.room.number, undefined, { numeric: true })),
+    }))]));
+  }, [catalog]);
+  const hasRooms = roomsByBuilding.size > 0;
+  const auxiliaryVisible = hasRooms && auxiliarySearch && !value && (accessibilityControls || hasSelectedDestination);
   const typedQuery = auxiliaryVisible ? auxiliaryQuery : query;
   const roomResults = useMemo(() => searchRooms(typedQuery, catalog), [typedQuery, catalog]);
   const [isOpen, setIsOpen] = useState(false);
@@ -153,8 +173,9 @@ export default React.memo(function BuildingPicker({
   const [isInputFocused, setIsInputFocused] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [showSavedOnly, setShowSavedOnly] = useState(false);
-  const [recentSearchIds, setRecentSearchIds] = useState<string[]>([]);
+  const [recentSearches, setRecentSearches] = useState<RecentDestination[]>([]);
   const [savedBuildingIds, setSavedBuildingIds] = useState<string[]>([]);
+  const [savedRoomKeys, setSavedRoomKeys] = useState<string[]>([]);
 
   const blurTimeoutRef =
     useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -211,8 +232,9 @@ export default React.memo(function BuildingPicker({
       blurTimeoutRef.current = null;
     }
     if (onSelectRoom && result.mapping !== "unmapped" && onSelectRoom(result)) {
+      saveRecentSearch({ kind: "room", buildingId: result.destination.buildingId, roomId: result.destination.roomId });
       resetRoomSearch();
-      setQuery(`Room ${result.room.number}`);
+      setQuery(`${result.buildingName} Room ${result.room.number}`);
       setIsOpen(false);
       setIsInputFocused(false);
       setShowSavedOnly(false);
@@ -277,7 +299,7 @@ export default React.memo(function BuildingPicker({
   }, [isBuildingSelectorOpen, onPickerTransition]);
 
 
-  const handleSelectorDismiss = useCallback(() => {
+  const handleSelectorDismiss = () => {
     // iOS keeps Modal content mounted during dismissal. Reset only after the
     // native transition is finished, without changing its outgoing title/list.
     setShowSavedOnly(false);
@@ -285,13 +307,20 @@ export default React.memo(function BuildingPicker({
     pendingModalSelection.current = null;
     onPickerTransition?.(true);
     if (destination) onChange(destination.buildingId);
-  }, [onChange, onPickerTransition]);
+    const room = pendingModalRoom.current;
+    pendingModalRoom.current = null;
+    if (room) selectRoom(room);
+    setChooserBuilding(null);
+  };
 
-  const recentBuildings = recentSearchIds
-    .map((id) => buildings.find((building) => building.id === id))
-    .filter(
-      (building): building is Building => building !== undefined
-    );
+  const recentDestinations = recentSearches.flatMap((entry): ({ kind: "building"; building: Building } | { kind: "room"; room: RoomSearchResult })[] => {
+    if (typeof entry === "string") {
+      const building = buildings.find(item => item.id === entry);
+      return building ? [{ kind: "building", building }] : [];
+    }
+    const room = catalog.flatMap(item => item.rooms).find(item => item.destination.buildingId === entry.buildingId && item.destination.roomId === entry.roomId);
+    return room ? [{ kind: "room", room }] : [];
+  });
 
   const savedBuildings = savedBuildingIds
     .map((id) => buildings.find((building) => building.id === id))
@@ -299,25 +328,20 @@ export default React.memo(function BuildingPicker({
       (building): building is Building => building !== undefined
     );
 
+  const savedRooms = catalog.flatMap(({ rooms }) => rooms.filter(room => savedRoomKeys.includes(roomResultKey(room))));
+  const savedCount = savedBuildings.length + savedRooms.length;
   const isQueryEmpty = typedQuery.trim() === "";
 
   // Persistence helpers
-  const saveRecentSearch = useCallback(
-    async (buildingId: string) => {
-      const updated = [
-        buildingId,
-        ...recentSearchIds.filter((id) => id !== buildingId),
-      ].slice(0, 5);
-
-      setRecentSearchIds(updated);
-
-      await SecureStore.setItemAsync(
-        RECENT_SEARCHES_STORAGE_KEY,
-        JSON.stringify(updated)
-      );
-    },
-    [recentSearchIds]
-  );
+  const saveRecentSearch = useCallback((destination: RecentDestination) => {
+    setRecentSearches(previous => {
+      const same = (entry: RecentDestination) => typeof destination === "string" ? entry === destination :
+        typeof entry !== "string" && entry.buildingId === destination.buildingId && entry.roomId === destination.roomId;
+      const updated = [destination, ...previous.filter(entry => !same(entry))].slice(0, 5);
+      void SecureStore.setItemAsync(RECENT_SEARCHES_STORAGE_KEY, JSON.stringify(updated));
+      return updated;
+    });
+  }, []);
 
   const toggleSaveBuilding = useCallback(
     async (buildingId: string) => {
@@ -337,6 +361,15 @@ export default React.memo(function BuildingPicker({
     },
     []
   );
+
+  const toggleSaveRoom = useCallback((room: RoomSearchResult) => {
+    const key = roomResultKey(room);
+    setSavedRoomKeys(previous => {
+      const updated = previous.includes(key) ? previous.filter(entry => entry !== key) : [...previous, key];
+      void SecureStore.setItemAsync(SAVED_ROOMS_STORAGE_KEY, JSON.stringify(updated));
+      return updated;
+    });
+  }, []);
 
   const selectBuilding = useCallback(
     (building: Building) => {
@@ -540,17 +573,22 @@ export default React.memo(function BuildingPicker({
         if (val) {
           const parsed: unknown = JSON.parse(val);
           if (Array.isArray(parsed)) {
-            setRecentSearchIds(
-              parsed.filter(
-                (id): id is string => typeof id === "string"
-              )
-            );
+            setRecentSearches(parsed.filter((entry): entry is RecentDestination => typeof entry === "string" ||
+              (!!entry && typeof entry === "object" && entry.kind === "room" &&
+                typeof entry.buildingId === "string" && typeof entry.roomId === "string")));
           }
         }
       })
       .catch((err) =>
         console.error("Failed to load recent searches:", err)
       );
+
+    SecureStore.getItemAsync(SAVED_ROOMS_STORAGE_KEY)
+      .then(value => {
+        if (!value) return;
+        const parsed: unknown = JSON.parse(value);
+        if (Array.isArray(parsed)) setSavedRoomKeys(parsed.filter((key): key is string => typeof key === "string"));
+      }).catch(error => console.error("Failed to load saved rooms:", error));
 
     SecureStore.getItemAsync(SAVED_LOCATIONS_STORAGE_KEY)
       .then((val) => {
@@ -592,7 +630,7 @@ export default React.memo(function BuildingPicker({
   }, [value, selectedBuilding, valueLabel]);
 
   const handleVoiceSearch = async () => {
-    if (value && !accessibilityControls) return;
+    if (hasSelectedDestination && !accessibilityControls) return;
     if (!voiceSession.current.focused || AppState.currentState !== "active") return;
     if (voiceSession.current.phase !== "idle") { invalidateVoice(); return; }
     voiceSession.current.phase = "starting";
@@ -680,14 +718,14 @@ export default React.memo(function BuildingPicker({
   };
 
   const clearRecentSearches = async () => {
-    setRecentSearchIds([]);
+    setRecentSearches([]);
     await SecureStore.deleteItemAsync(RECENT_SEARCHES_STORAGE_KEY);
   };
 
-  const matchingBuildings = auxiliaryVisible && value ? [] : buildings.filter((building) =>
+  const matchingBuildings = auxiliaryVisible && hasSelectedDestination ? [] : buildings.filter((building) =>
     normalizeDestinationQuery(building.name).includes(normalizeDestinationQuery(typedQuery))
   );
-  const auxiliaryLabel = value ? "Search rooms" : "Search destinations";
+  const auxiliaryLabel = hasSelectedDestination ? "Search rooms" : "Search destinations";
   const roomText = { fontSize: 15 * fontSize, color: accessibleText.color, fontWeight: accessibleText.fontWeight };
   const roomSurface = presentation.dark ? presentation.tokens.surface : vision.color("#fff", "backgroundColor");
   const roomPanel = [
@@ -697,6 +735,34 @@ export default React.memo(function BuildingPicker({
   ];
   const roomTitle = (result: RoomSearchResult) => `Room ${result.room.number}`;
   const roomLocation = (result: RoomSearchResult) => `${result.buildingName}, ${result.floorLabel}`;
+
+  const chooseRoomFromModal = (room: RoomSearchResult) => {
+    setIsBuildingSelectorOpen(false);
+    if (Platform.OS === "ios") pendingModalRoom.current = room;
+    else { setChooserBuilding(null); setShowSavedOnly(false); selectRoom(room); }
+  };
+  const roomUnavailable = (room: RoomSearchResult) => !room.entranceRouteMapped;
+  const roomSaveButton = (room: RoomSearchResult) => {
+    const saved = savedRoomKeys.includes(roomResultKey(room));
+    return <TouchableOpacity style={styles.starIconButton} accessibilityRole="button" accessibilityState={{ selected: saved }}
+      accessibilityLabel={`${saved ? "Remove" : "Save"} ${room.buildingName} ${roomTitle(room)}${saved ? " from saved locations" : ""}`}
+      onPress={() => toggleSaveRoom(room)}>
+      <Ionicons name={saved ? "star" : "star-outline"} size={22}
+        color={presentation.color(vision.color(saved ? "#f1c40f" : "#888", "iconColor"), saved ? "saved" : "icon")} />
+    </TouchableOpacity>;
+  };
+  const renderSavedRoom = (room: RoomSearchResult, modal: boolean) => <View key={roomResultKey(room)} style={styles.buildingRow}>
+    <TouchableOpacity style={styles.buildingRowMain} accessibilityRole="button"
+      accessibilityLabel={[room.buildingName, roomTitle(room), room.floorLabel, roomUnavailable(room) ? "No mapped route from an entrance" : ""].filter(Boolean).join(", ")}
+      onPress={() => modal ? chooseRoomFromModal(room) : selectRoom(room)}>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.buildingRowText, accessibleText]}>{room.buildingName} {roomTitle(room)}</Text>
+        <Text style={roomText}>{room.floorLabel}</Text>
+        {roomUnavailable(room) && <Text style={[roomText, styles.unmappedLabel]}>No mapped route from an entrance</Text>}
+      </View>
+    </TouchableOpacity>
+    {roomSaveButton(room)}
+  </View>;
 
   const exactRoomQuery = roomResults.length > 0 && isRecognizedRoomNumber(typedQuery, catalog) &&
     !matchingBuildings.some((building) => normalizeDestinationQuery(building.name) === normalizeDestinationQuery(typedQuery));
@@ -740,6 +806,7 @@ export default React.memo(function BuildingPicker({
     isSelected = false
   ) => {
     const isSaved = savedBuildingIds.includes(building.id);
+    const hasBuildingRooms = isBuildingSelectorOpen && roomsByBuilding.has(building.id);
 
     return (
       <View
@@ -756,7 +823,12 @@ export default React.memo(function BuildingPicker({
           style={styles.buildingRowMain}
           accessibilityRole="button"
           accessibilityState={{ selected: isSelected }}
-          onPress={() => selectBuilding(building)}
+          accessibilityHint={hasBuildingRooms ? "Shows rooms grouped by floor" : undefined}
+          onPress={() => {
+            if (hasBuildingRooms) {
+              setChooserBuilding(building);
+            } else selectBuilding(building);
+          }}
           activeOpacity={0.7}
         >
           <Text key={`picker-text-1-${fontSize}-${systemFontScale}`}
@@ -806,6 +878,9 @@ export default React.memo(function BuildingPicker({
             color={isSelected && vision.monochrome ? "#FFFFFF" : presentation.color(vision.color(increasedContrast ? (isSaved ? "#805500" : "#333") : (isSaved ? "#f1c40f" : "#888"), "iconColor"), isSaved ? "saved" : "icon")}
           />
         </TouchableOpacity>
+        {hasBuildingRooms && <Ionicons name="chevron-forward" size={20}
+          color={presentation.color(vision.color(increasedContrast ? "#333" : "#888", "iconColor"), "icon")}
+          accessible={false} style={{ marginRight: 8 }} />}
       </View>
     );
   };
@@ -972,7 +1047,7 @@ export default React.memo(function BuildingPicker({
                     textAlignVertical: "center",
                   },
                   { flex: stackedSearchActions ? 0 : 1, minWidth: 0 },
-                  value !== "" && {
+                  hasSelectedDestination && {
                     backgroundColor: presentation.color(vision.color("#f9f9f9", "backgroundColor"), "inputSelected"),
                     color: presentation.color(vision.color("#333", "color"), "text"),
                   },
@@ -980,7 +1055,7 @@ export default React.memo(function BuildingPicker({
                   accessibleBorder,
                 ]}
                 value={query}
-                editable={!value}
+                editable={!hasSelectedDestination}
                 onChangeText={(text) => {
                   resetRoomFocus();
                   setRoomPreview(null);
@@ -988,11 +1063,11 @@ export default React.memo(function BuildingPicker({
                   if (voiceStatus === ROOM_VOICE_HINT) setVoiceStatus("");
                   setQuery(text);
                   // Editing an unselected query must not cancel navigation.
-                  if (value) onChange("");
+                  if (hasSelectedDestination) onCancel();
                   setShowSavedOnly(false);
                   setIsOpen(
                     text.trim() === ""
-                      ? recentBuildings.length > 0
+                      ? recentDestinations.length > 0
                       : true
                   );
                 }}
@@ -1002,10 +1077,10 @@ export default React.memo(function BuildingPicker({
                     blurTimeoutRef.current = null;
                   }
                   setIsInputFocused(true);
-                  if (!value) {
+                  if (!hasSelectedDestination) {
                     setIsOpen(
                       (open) => (!accessibilityControls && open) || query.trim() !== "" ||
-                        recentBuildings.length > 0 ||
+                        recentDestinations.length > 0 ||
                         showSavedOnly
                     );
                   }
@@ -1062,13 +1137,13 @@ export default React.memo(function BuildingPicker({
                 <TouchableOpacity
                   style={[
                     styles.actionIconButton,
-                    value !== "" && (theme.dark
+                    hasSelectedDestination && (theme.dark
                       ? { backgroundColor: presentation.tokens.raised, borderColor: presentation.tokens.outline, borderWidth: 1, borderStyle: "dashed" as const }
                       : vision.monochrome
                       ? { backgroundColor: vision.palette.disabledSurface, borderColor: vision.palette.outline, borderWidth: 1, borderStyle: "dashed" as const }
                       : { opacity: 0.4 }),
                   ]}
-                  disabled={!!value}
+                  disabled={hasSelectedDestination}
                   onPress={() => void handleVoiceSearch()}
                   hitSlop={{
                     top: 10,
@@ -1078,8 +1153,8 @@ export default React.memo(function BuildingPicker({
                   }}
                   accessibilityRole="button"
                   accessibilityLabel="Voice Search"
-                  accessibilityState={{ disabled: !!value }}
-                  accessibilityHint={vision.monochrome && value ? "Unavailable while a destination is selected. Clear the destination to use voice search." : undefined}
+                  accessibilityState={{ disabled: hasSelectedDestination }}
+                  accessibilityHint={vision.monochrome && hasSelectedDestination ? "Unavailable while a destination is selected. Clear the destination to use voice search." : undefined}
                 >
                   <Ionicons
                     name="mic-outline"
@@ -1089,13 +1164,13 @@ export default React.memo(function BuildingPicker({
                 </TouchableOpacity>
 
                 {/* Clear input */}
-                {(value !== "" || query !== "") && (
+                {(hasSelectedDestination || query !== "") && (
                   <TouchableOpacity
                     style={styles.actionIconButton}
                     accessibilityRole="button"
                     accessibilityLabel="Clear destination"
                     onPress={() => {
-                      if (!value) {
+                      if (!hasSelectedDestination) {
                         clearRoomPreview();
                         if (blurTimeoutRef.current) {
                           clearTimeout(blurTimeoutRef.current);
@@ -1143,7 +1218,7 @@ export default React.memo(function BuildingPicker({
         </View>
       )}
 
-      {hasRooms && (accessibilityControls || !!value) && (
+      {hasRooms && !value && (accessibilityControls || hasSelectedDestination) && (
         <TouchableOpacity accessibilityRole="button"
           accessibilityState={{ expanded: auxiliaryVisible }}
           onPress={() => {
@@ -1194,7 +1269,7 @@ export default React.memo(function BuildingPicker({
           {roomPreview.meaningfulName && <Text style={roomText}>{roomPreview.meaningfulName}</Text>}
           {!onPlanIndoor || roomPreview.mapping === "unmapped" ? (
             <Text style={roomText}>Indoor navigation is unavailable.</Text>
-          ) : value ? (
+          ) : hasSelectedDestination ? (
             <Text style={roomText}>Finish or cancel your outdoor route before starting indoor guidance.</Text>
           ) : (
             <Text style={roomText}>Indoor guidance requires a manually selected starting location.</Text>
@@ -1206,9 +1281,13 @@ export default React.memo(function BuildingPicker({
             ? "Public and wheelchair access are unconfirmed."
             : "Wheelchair access is unconfirmed."}</Text>
           <View style={styles.roomActions}>
-            {onPlanIndoor && !value && roomPreview.mapping !== "unmapped" && (
+            {onPlanIndoor && !hasSelectedDestination && roomPreview.mapping !== "unmapped" && (
               <TouchableOpacity accessibilityRole="button"
-                onPress={() => { Keyboard.dismiss(); onPlanIndoor(roomPreview.destination); }}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  if (onPlanIndoor(roomPreview.destination)) saveRecentSearch({ kind: "room", buildingId: roomPreview.destination.buildingId,
+                    roomId: roomPreview.destination.roomId });
+                }}
                 style={[styles.roomAction, accessibleBorder]}>
                 <Text style={roomText}>Plan indoor route</Text>
               </TouchableOpacity>
@@ -1225,7 +1304,7 @@ export default React.memo(function BuildingPicker({
         </ScrollView>
       )}
 
-      {!roomPreview && !auxiliaryVisible && isInputFocused && !value && (
+      {!roomPreview && !auxiliaryVisible && isInputFocused && !hasSelectedDestination && (
         <TouchableOpacity
           style={[styles.buildingSelectorButton, increasedContrast && { borderColor: presentation.color(vision.color("#444", "borderColor"), "outline"), borderWidth: 2 }]}
           onPress={() => {
@@ -1256,7 +1335,7 @@ export default React.memo(function BuildingPicker({
         </TouchableOpacity>
       )}
 
-      {!roomPreview && isOpen && (auxiliaryVisible ? !!normalizeDestinationQuery(typedQuery) : isInputFocused && !value) && (
+      {!roomPreview && isOpen && (auxiliaryVisible ? (!hasSelectedDestination || !!normalizeDestinationQuery(typedQuery)) : isInputFocused && !hasSelectedDestination) && (
         <ScrollView
           ref={resultsScroll}
           style={[styles.dropdown, styles.searchDropdown, accessibleBorder,
@@ -1279,13 +1358,9 @@ export default React.memo(function BuildingPicker({
                 </Text>
               </View>
 
-              {savedBuildings.length > 0 ? (
-                savedBuildings.map((building) =>
-                  renderBuildingRow(
-                    building,
-                    value === building.id
-                  )
-                )
+              {savedCount > 0 ? (
+                <>{savedBuildings.map((building) => renderBuildingRow(building, value === building.id))}
+                  {savedRooms.map((room) => renderSavedRoom(room, false))}</>
               ) : (
                 <View style={styles.emptyState}>
                   <Text key={`picker-text-9-${fontSize}-${systemFontScale}`}
@@ -1302,7 +1377,7 @@ export default React.memo(function BuildingPicker({
               )}
             </>
           ) : isQueryEmpty ? (
-            recentBuildings.length > 0 && (
+            recentDestinations.length > 0 && (
               <View>
                 <View style={styles.dropdownHeader}>
                   <Text key={`picker-text-10-${fontSize}-${systemFontScale}`}
@@ -1338,12 +1413,9 @@ export default React.memo(function BuildingPicker({
                   </TouchableOpacity>
                 </View>
 
-                {recentBuildings.map((building) =>
-                  renderBuildingRow(
-                    building,
-                    value === building.id
-                  )
-                )}
+                {recentDestinations.map((entry) => entry.kind === "building"
+                  ? renderBuildingRow(entry.building, value === entry.building.id)
+                  : renderSavedRoom(entry.room, false))}
               </View>
             )
           ) : (
@@ -1353,7 +1425,7 @@ export default React.memo(function BuildingPicker({
               {!exactRoomQuery && renderRoomResults()}
               {hasRooms && matchingBuildings.length === 0 && roomResults.length === 0 && (
                 <Text style={[styles.emptyStateText, styles.roomEmpty, roomText]}>
-                  {auxiliaryVisible && value ? "No matching rooms. Try a room number or name." : "No matching destinations."}
+                  {auxiliaryVisible && hasSelectedDestination ? "No matching rooms. Try a room number or name." : "No matching destinations."}
                 </Text>
               )}
             </>
@@ -1369,7 +1441,7 @@ export default React.memo(function BuildingPicker({
           reduceMotionEnabled ? "none" : "slide"
         }
         onRequestClose={() =>
-          setIsBuildingSelectorOpen(false)
+          { setIsBuildingSelectorOpen(false); if (Platform.OS !== "ios") setChooserBuilding(null); }
         }
       >
         <View style={styles.selectorModal}>
@@ -1382,7 +1454,7 @@ export default React.memo(function BuildingPicker({
                 accessibleAccentText,
               ]}
             >
-              {showSavedOnly
+              {chooserBuilding ? chooserBuilding.name : showSavedOnly
                 ? "Saved Locations"
                 : "Choose a building"}
             </Text>
@@ -1393,7 +1465,7 @@ export default React.memo(function BuildingPicker({
               accessibilityLabel="Close building selector"
               onPress={() => {
                 setIsBuildingSelectorOpen(false);
-                if (Platform.OS !== "ios") setShowSavedOnly(false);
+                if (Platform.OS !== "ios") { setShowSavedOnly(false); setChooserBuilding(null); }
               }}
               hitSlop={{
                 top: 10,
@@ -1412,7 +1484,7 @@ export default React.memo(function BuildingPicker({
           </View>
 
           {/* Modal tabs */}
-          <View style={styles.modalTabs} accessibilityRole="tablist">
+          {!chooserBuilding && <View style={styles.modalTabs} accessibilityRole="tablist">
             <TouchableOpacity
               style={[
                 styles.modalTab,
@@ -1466,15 +1538,44 @@ export default React.memo(function BuildingPicker({
                   theme.dark && showSavedOnly && { color: presentation.colors.accent },
                 ]}
               >
-                Saved ({savedBuildings.length})
+                Saved ({savedCount})
               </Text>
             </TouchableOpacity>
-          </View>
+          </View>}
 
-          <ScrollView
+          {chooserBuilding ? <SectionList
+            sections={roomsByBuilding.get(chooserBuilding.id) ?? []}
+            keyExtractor={roomResultKey}
             contentContainerStyle={styles.selectorList}
             keyboardShouldPersistTaps="always"
-          >
+            stickySectionHeadersEnabled={false}
+            initialNumToRender={12}
+            ListHeaderComponent={<>
+              <TouchableOpacity style={[styles.buildingRow, styles.buildingRowMain]} accessibilityRole="button" onPress={() => setChooserBuilding(null)}>
+                <Ionicons name="chevron-back" size={20} color={presentation.colors.accent} accessible={false} />
+                <Text style={[styles.buildingRowText, accessibleAccentText]}>All buildings</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[styles.buildingRow, styles.buildingRowMain]} accessibilityRole="button" onPress={() => selectBuilding(chooserBuilding)}>
+                <Text style={[styles.buildingRowText, accessibleText]}>Select {chooserBuilding.name}</Text>
+              </TouchableOpacity>
+            </>}
+            renderSectionHeader={({ section }) => <View style={[styles.floorHeading, { backgroundColor: roomSurface,
+              borderBottomColor: accessibleBorder.borderColor }]}>
+              <Text accessibilityRole="header" style={[styles.floorHeadingText, accessibleAccentText, { fontSize: 19 * fontSize }]}>{section.title}</Text>
+            </View>}
+            renderItem={({ item: room }) => <View style={styles.buildingRow}>
+              <TouchableOpacity style={styles.buildingRowMain} accessibilityRole="button"
+                accessibilityLabel={[roomTitle(room), room.meaningfulName, roomUnavailable(room) ? "No mapped route from an entrance" : ""].filter(Boolean).join(", ")}
+                onPress={() => chooseRoomFromModal(room)}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.buildingRowText, accessibleText]}>{roomTitle(room)}</Text>
+                  {room.meaningfulName && <Text style={[roomText, { marginTop: 2 }]}>{room.meaningfulName}</Text>}
+                  {roomUnavailable(room) && <Text style={[roomText, styles.unmappedLabel]}>No mapped route from an entrance</Text>}
+                </View>
+              </TouchableOpacity>
+              {roomSaveButton(room)}
+            </View>}
+          /> : <ScrollView contentContainerStyle={styles.selectorList} keyboardShouldPersistTaps="always">
             {(showSavedOnly
               ? savedBuildings
               : buildings
@@ -1485,8 +1586,9 @@ export default React.memo(function BuildingPicker({
               )
             )}
 
+            {showSavedOnly && savedRooms.map((room) => renderSavedRoom(room, true))}
             {showSavedOnly &&
-              savedBuildings.length === 0 && (
+              savedCount === 0 && (
                 <View style={styles.emptyState}>
                   <Text key={`picker-text-16-${fontSize}-${systemFontScale}`}
                     maxFontSizeMultiplier={2.5}
@@ -1500,7 +1602,7 @@ export default React.memo(function BuildingPicker({
                   </Text>
                 </View>
               )}
-          </ScrollView>
+          </ScrollView>}
         </View>
       </Modal>
     </View>
@@ -1726,6 +1828,9 @@ const baseStyles = StyleSheet.create({
     color: "#1d5962",
     fontWeight: "700",
   },
+  floorHeading: { marginTop: 12, paddingHorizontal: 12, paddingVertical: 12, borderBottomWidth: 2 },
+  floorHeadingText: { fontWeight: "700" },
+  unmappedLabel: { marginTop: 4, fontStyle: "italic" },
   starIconButton: {
     minWidth: 48,
     minHeight: 48,

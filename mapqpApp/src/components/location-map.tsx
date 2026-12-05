@@ -26,6 +26,7 @@ export type IndoorMapOverlay = {
   widthPx: number;
   heightPx: number;
   opacity?: number;
+  dimOutside?: boolean;
   // Development review markers: a measured position, optionally with where the fitted plan puts it.
   points?: { lat: number; lng: number; fittedLat?: number; fittedLng?: number; label: string; kind: "reference" | "entrance" | "indoor-entrance" }[];
   // Changing this value fits the camera to the floor plan.
@@ -46,6 +47,7 @@ type LocationMapProps = {
   heading?: number | null;
   route?: any;
   directionsExpanded?: boolean;
+  hasIndoorDirections?: boolean;
   accessibilityMode?: boolean;
   recenterSignal?: number;
   onUserDragged?: () => void;
@@ -59,6 +61,7 @@ type LocationMapProps = {
   indoorOverlay?: IndoorMapOverlay | null;
   indoorReviewLayers?: IndoorReviewLayers;
   manualIndoor?: boolean;
+  trackUserIndoors?: boolean;
   indoorRecenter?: { lat: number; lng: number; key: number };
   onIndoorOverlayEvent?: (event: IndoorOverlayEvent) => void;
 };
@@ -76,11 +79,13 @@ export default function LocationMap({
   heading,
   route,
   directionsExpanded = false,
+  hasIndoorDirections = false,
   accessibilityMode = false,
   recenterSignal,
   indoorOverlay,
   indoorReviewLayers,
   manualIndoor = false,
+  trackUserIndoors = false,
   indoorRecenter,
   onIndoorOverlayEvent,
   onUserDragged,
@@ -220,8 +225,13 @@ export default function LocationMap({
     true;
   `;
   useEffect(() => {
-    if (!manualIndoor && camera.ready) webViewRef.current?.injectJavaScript(motionScript);
-  }, [motionScript, camera.ready, manualIndoor]);
+    if ((!manualIndoor || trackUserIndoors) && camera.ready) webViewRef.current?.injectJavaScript(motionScript);
+  }, [motionScript, camera.ready, manualIndoor, trackUserIndoors]);
+
+  useEffect(() => {
+    if (!camera.ready) return;
+    webViewRef.current?.injectJavaScript(`window.setIndoorRouteTracking && window.setIndoorRouteTracking(${manualIndoor && trackUserIndoors}); true;`);
+  }, [camera.ready, manualIndoor, trackUserIndoors]);
 
   // Indoor floor plan. Nothing is sent unless an overlay has been provided, so outdoor-only maps are unaffected.
   const overlayShown = useRef(false);
@@ -230,6 +240,7 @@ export default function LocationMap({
   useEffect(() => {
     if (!camera.ready || (!overlayJson && !overlayShown.current)) return;
     overlayShown.current = !!overlayJson;
+    if (!overlayJson) lastFitKey.current = undefined;
     const fit = !!indoorOverlay && indoorOverlay.fitKey !== undefined && indoorOverlay.fitKey !== lastFitKey.current;
     if (fit) lastFitKey.current = indoorOverlay?.fitKey;
     const config = overlayJson ? `Object.assign(${overlayJson}, { fit: ${fit} })` : "null";
@@ -270,7 +281,7 @@ export default function LocationMap({
     loadMapAsset();
   }, []);
 
-  const hasRoute = !!route;
+  const hasRoute = !!route || hasIndoorDirections;
   // Geometry and navigation IDs change on reroutes; the chosen destination does not.
   const routePreviewKey = route ? (route.previewKey ?? "active-route") : null;
   const summaryClearance = hasRoute ? controlsTop : 0;
@@ -290,13 +301,13 @@ export default function LocationMap({
   // Both screens supply measured planner + keyboard + recenter clearance.
   // Use max rather than adding the bottom inset again to that measured clearance.
   // Manual guidance embeds the map inside its own safe-area layout, with no outdoor planner over it.
-  const panelBottom = manualIndoor ? 12 : Math.max(controlsBottom, insets.bottom + 12);
+  const panelBottom = Math.max(controlsBottom, insets.bottom + 12);
   const upperBoundary = Math.max(insets.top + 12, hasRoute ? Math.max(150, controlsTop) : 132,
     layoutCurrent ? controlLayout.leftBottom + 8 : 0);
   useEffect(() => {
     onControlsTopOccupiedChange?.(upperBoundary);
   }, [onControlsTopOccupiedChange, upperBoundary]);
-  const availableControlsHeight = manualIndoor ? MAP_CONTROLS_HEIGHT : mapHeight > 0
+  const availableControlsHeight = manualIndoor && !trackUserIndoors ? MAP_CONTROLS_HEIGHT : mapHeight > 0
     ? Math.max(0, mapHeight - upperBoundary - panelBottom) : MAP_CONTROLS_HEIGHT;
   const controlsHeight = Math.min(MAP_CONTROLS_HEIGHT, availableControlsHeight);
 
@@ -320,7 +331,7 @@ export default function LocationMap({
           ${accuracy},
           ${JSON.stringify(route || null)},
           ${accessibilityMode},
-          ${manualIndoor}
+          ${manualIndoor && !trackUserIndoors}
         );
       }
       setTimeout(function() {
@@ -438,7 +449,7 @@ export default function LocationMap({
   }, [recenterSignal]);
 
   useEffect(() => {
-    if (manualIndoor) return;
+    if (manualIndoor && !trackUserIndoors) return;
     webViewRef.current?.injectJavaScript(`
       if (window.updateMap) {
         window.updateMap(
@@ -450,7 +461,7 @@ export default function LocationMap({
       }
       true;
     `);
-  }, [currentMarkerLat, currentMarkerLng, accuracy, route, manualIndoor]);
+  }, [currentMarkerLat, currentMarkerLng, accuracy, route, manualIndoor, trackUserIndoors]);
 
   if (!mapUri) {
     return <View style={[styles.container, mapBackground]} />;

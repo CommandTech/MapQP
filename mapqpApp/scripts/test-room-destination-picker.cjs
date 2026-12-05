@@ -26,7 +26,7 @@ function caption(root) {
 }
 
 async function picker({
-  accessibilityControls = false, platform = 'ios', active = '', privateData = true, screenReaderEnabled = false,
+  accessibilityControls = false, platform = 'ios', active = '', privateData = true, screenReaderEnabled = false, routeRooms = false, recentData = ['unity'],
 } = {}) {
   const slots = [];
   const effects = [];
@@ -78,7 +78,7 @@ async function picker({
       addListener(event, callback) { keyboardHandlers[event] = callback; return { remove() {} }; },
     },
     AccessibilityInfo: { sendAccessibilityEvent(node, event) { if (event === 'focus') focused.push(node.label); } },
-    Modal: 'Modal', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable',
+    Modal: 'Modal', ScrollView: 'ScrollView', SectionList: 'SectionList', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable',
     TouchableOpacity: 'TouchableOpacity', View: 'View', Alert: { alert() {} },
   };
   const exports = {};
@@ -93,8 +93,9 @@ async function picker({
       if (name === 'expo-router') return { useFocusEffect(callback) { if (!didFocus) { didFocus = true; callback(); } } };
       if (name === '@expo/vector-icons/Ionicons') return 'Ionicons';
       if (name === 'expo-secure-store') return {
-        getItemAsync: async () => JSON.stringify(['unity']),
+        getItemAsync: async (key) => JSON.stringify(key === 'wpi_map_recent_searches' ? recentData : ['unity']),
         setItemAsync: async (key, entry) => { writes.push([key, entry]); },
+        deleteItemAsync: async (key) => { writes.push([key, null]); },
       };
       if (name === 'expo-speech-recognition') return {
         ExpoSpeechRecognitionModule: {
@@ -130,7 +131,9 @@ async function picker({
     },
   });
   const buildings = [{ id: 'unity', name: 'Unity Hall' }, { id: 'gym', name: 'Gym' }];
+  const routedRooms = [];
   const callbacks = {
+    onSelectRoom: routeRooms ? (room) => { routedRooms.push(room.destination); return true; } : undefined,
     onChange(id) { value = id; selections.push(id); },
     onCancel() { value = ''; cancelCount++; },
     onVoiceListeningChange: async () => {},
@@ -177,7 +180,7 @@ async function picker({
   await Promise.resolve();
   render();
   return {
-    selections, writes, focused, spoken, mapCommands, preferences, render, byLabel, byCaption, input,
+    selections, writes, routedRooms, focused, spoken, mapCommands, preferences, render, byLabel, byCaption, input,
     get value() { return value; },
     get cancelCount() { return cancelCount; },
     hasText(text) { return nodes(tree, (node) => node.type === 'Text' && caption(node).includes(text)).length > 0; },
@@ -249,19 +252,23 @@ for (const accessibilityControls of [false, true]) {
     assert.deepEqual(app.writes, []);
   });
 
-  test(`${mode} previews and clears an unmapped room while retaining the active outdoor route`, async () => {
-    const app = await picker({ accessibilityControls, active: 'gym', platform: 'android' });
-    app.press('Search rooms');
+  test(`${mode} previews and clears an unmapped room`, async () => {
+    const app = await picker({ accessibilityControls, platform: 'android' });
+    if (accessibilityControls) app.press('Search destinations');
     app.type('241');
     app.preview(unmappedLabel);
     assert.ok(app.hasText('Doorway not mapped.'));
     app.byLabel('Clear room selection').props.onPress();
     app.render();
     assert.equal(app.input().props.value, '');
-    assert.equal(app.value, 'gym');
-    assert.deepEqual(app.selections, []);
     assert.equal(app.cancelCount, 0);
-    assert.deepEqual(app.writes, []);
+  });
+
+  test(`${mode} hides room search while an outdoor destination is selected`, async () => {
+    const app = await picker({ accessibilityControls, active: 'gym', platform: 'android' });
+    assert.equal(app.hasText('Search rooms'), false);
+    assert.equal(app.value, 'gym');
+    assert.equal(app.cancelCount, 0);
   });
 
   test(`${mode} guards recognized literal room numbers and retains ordinary spoken building selection`, async () => {
@@ -320,4 +327,64 @@ test('Accessible spoken cancellation, routing preferences, and map commands reta
   assert.deepEqual(app.mapCommands, ['zoom-in']);
   assert.equal(app.cancelCount, 1);
   assert.deepEqual(app.selections, []);
+});
+
+
+test('rooms can be saved from the building chooser and appear in saved locations', async () => {
+  const app = await picker({ platform: 'android' });
+  app.input().props.onFocus();
+  app.render();
+  app.press('Choose a building');
+  const unity = nodes(app.modal(), node => node.type === 'TouchableOpacity' && caption(node) === 'Unity Hall')[0];
+  unity.props.onPress();
+  app.render();
+  const sectionList = nodes(app.modal(), node => node.type === 'SectionList')[0];
+  const section = sectionList.props.sections[0];
+  const room = section.data.find(entry => entry.room.number === '235');
+  const row = sectionList.props.renderItem({ item: room });
+  const save = nodes(row, node => node.props?.accessibilityLabel === 'Save Unity Hall Room 235')[0];
+  assert.ok(save);
+  save.props.onPress();
+  app.render();
+  assert.ok(app.writes.some(([key, value]) => key === 'wpi_map_saved_rooms' && value.includes('room-235')));
+  const back = nodes(sectionList.props.ListHeaderComponent, node => node.type === 'TouchableOpacity' && caption(node) === 'All buildings')[0];
+  back.props.onPress();
+  app.render();
+  const savedTab = nodes(app.modal(), node => node.props?.accessibilityRole === 'tab' && caption(node).startsWith('Saved ('))[0];
+  savedTab.props.onPress();
+  app.render();
+  assert.ok(nodes(app.modal(), node => node.props?.accessibilityLabel === 'Unity Hall, Room 235, Floor 2, No mapped route from an entrance').length);
+});
+
+for (const accessibilityControls of [false, true]) {
+  test(`${accessibilityControls ? 'Accessible' : 'Standard'} routed rooms join building recents and are deduplicated`, async () => {
+    const app = await picker({ accessibilityControls, platform: 'android', routeRooms: true });
+    if (accessibilityControls) app.press('Search destinations');
+    app.type('Unity Hall 235');
+    app.byLabel(mappedLabel).props.onPress();
+    app.render();
+    let stored = JSON.parse(app.writes.filter(([key]) => key === 'wpi_map_recent_searches').at(-1)[1]);
+    assert.deepEqual(stored, [{ kind: 'room', buildingId: 'unity', roomId: 'room-235' }, 'unity']);
+    if (accessibilityControls) app.press('Search destinations');
+    app.type('');
+    const recent = 'Unity Hall, Room 235, Floor 2, No mapped route from an entrance';
+    app.byLabel(recent).props.onPress();
+    app.render();
+    stored = JSON.parse(app.writes.filter(([key]) => key === 'wpi_map_recent_searches').at(-1)[1]);
+    assert.deepEqual(stored, [{ kind: 'room', buildingId: 'unity', roomId: 'room-235' }, 'unity']);
+    assert.equal(app.routedRooms.length, 2);
+  });
+}
+
+
+test('stored room recents restore and clear alongside legacy building recents', async () => {
+  const recentData = [{ kind: 'room', buildingId: 'unity', roomId: 'room-235' }, 'gym'];
+  const app = await picker({ platform: 'android', routeRooms: true, recentData });
+  app.type('');
+  app.byLabel('Unity Hall, Room 235, Floor 2, No mapped route from an entrance');
+  app.byCaption('Gym');
+  app.byLabel('Clear recent searches').props.onPress();
+  app.render();
+  assert.equal(app.hasText('Recent Searches'), false);
+  assert.ok(app.writes.some(([key, value]) => key === 'wpi_map_recent_searches' && value === null));
 });

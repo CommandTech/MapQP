@@ -158,7 +158,7 @@ test('route display joins all graph vertices in one line on a contiguous floor l
       return { lat, lng };
     }),
   }]);
-  assert.deepEqual(features.filter(({ type }) => type === 'point').map(({ routeMarker }) => routeMarker), ['start', 'destination']);
+  assert.deepEqual(features.filter(({ type }) => type === 'point').map(({ routeMarker }) => routeMarker), ['destination']);
   assert.deepEqual(floorRouteFeatures(route, '2'), []);
 });
 
@@ -182,7 +182,7 @@ test('route display keeps separate visits to one floor and filters connector mar
     [[point('start'), point('a1')], [point('b1'), point('finish')]]);
   assert.deepEqual(second.filter(({ type }) => type === 'line').map(({ points }) => points), [[point('a2'), point('b2')]]);
   assert.deepEqual(first.filter(({ type }) => type === 'point').map(({ routeMarker, point }) => [routeMarker, point]),
-    [['start', point('start')], ['destination', point('finish')], ['connector', point('a1')], ['connector', point('b1')]]);
+    [['destination', point('finish')], ['connector', point('a1')], ['connector', point('b1')]]);
   assert.deepEqual(second.filter(({ type }) => type === 'point').map(({ routeMarker, point }) => [routeMarker, point]),
     [['connector', point('a2')], ['connector', point('b2')]]);
 });

@@ -48,8 +48,5 @@ example
 *.jks
 *.keystore
 
-# Private local data: real building packages and floor plans (never commit or bundle in public releases)
-/private/
-
 # Synthetic simulator reports (SYNTHETIC: NOT FIELD VALIDATION); Unity Hall outputs go to private/sim/
 /sim-output/

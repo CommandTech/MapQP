@@ -10,7 +10,6 @@ import { useAppTheme } from "../hooks/use-app-theme";
 import type { useCombinedJourney } from "../hooks/use-combined-journey";
 import { automaticStartDescription, LOCATION_STATUS_TEXT, REJECTION_TEXT } from "../hooks/use-entrance-detection";
 import { COLOR_VISION_PALETTES } from "../theme/color-vision-palettes";
-import AutomaticNavigationControl from "./automatic-navigation-control";
 import { automationTrace, FIELD_ANNOTATION_LIMIT } from "../indoor/automation-session";
 import { loadPrivateIndoorData } from "../indoor/private-data";
 
@@ -76,11 +75,9 @@ export default function JourneyPanel({ journey: controller, hasLocation, bounded
   const automaticStatus = prompt?.kind === "countdown" ? "Active" :
     journey.handoffFailure || detection.readerEnabled ? "Paused" :
     detection.pedometer === "denied" || detection.pedometer === "unavailable" ? "Unavailable" : "Waiting for evidence";
-  const automation = controller.automationAvailable && <AutomaticNavigationControl text={text} border={colors.outline}
-    status={automaticStatus}
-    reason={detection.readerEnabled ? "Confirm entry yourself when you are inside." : detection.state.note} />;
-  if (!controller.active || !labels || !controller.owns || journey.phase === "arrived" || journey.phase === "indoor") {
-    return automation ? <View style={[styles.panel, { backgroundColor: colors.surface }]}>{automation}</View> : null;
+  if (!controller.active || !labels || !controller.owns || journey.phase === "arrived" || journey.phase === "indoor" ||
+      (journey.phase === "outdoor" && !decision)) {
+    return null;
   }
 
   const button = (label: string, onPress: () => void, primary = false, hint?: string, accessibilityLabel = label) => (
@@ -248,7 +245,6 @@ export default function JourneyPanel({ journey: controller, hasLocation, bounded
       {!compact && !decision && boundedDetails}
       <View style={!expanded && styles.hidden} accessibilityElementsHidden={!expanded}
         importantForAccessibility={expanded ? "auto" : "no-hide-descendants"}>
-        {automation}
         {diagnostics}
       </View>
   </>;

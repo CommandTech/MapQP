@@ -102,7 +102,6 @@ export function floorRouteFeatures(route: IndoorRoute, floorId: string,
     markers.set(node.id, marker);
   };
   if (progress?.confirmed) mark(progress.confirmed, "Last manually confirmed location", "confirmed");
-  else mark(route.origin.node, "Route start", "start");
   mark(route.destination.node, "Route destination", "destination");
   let offset = 0;
   for (const leg of route.legs) {

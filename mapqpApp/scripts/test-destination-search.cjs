@@ -56,3 +56,18 @@ test('voice guard matches literal known numbers only, and an empty catalog is in
   assert.equal(isRecognizedRoomNumber('UH 235', empty), false);
   assert.equal(searchRooms('2', catalog).length, 20);
 });
+test('entrance connectivity respects one-way, restricted and room-scoped links', () => {
+  const [pkg] = syntheticRoomPackages();
+  pkg.entrances = [{ node: 'entry' }];
+  pkg.nodes.push({ id: 'entry', floor: 'floor-2', kind: 'entrance', lat: 1, lng: 2, access: 'public' });
+  pkg.edges = [{ from: 'entry', to: 'door', kind: 'walk', access: 'public', oneWay: true, destinationRooms: ['room-235'] }];
+  let rooms = buildRoomCatalog([pkg])[0].rooms;
+  assert.equal(rooms.find(entry => entry.room.id === 'room-235').entranceRouteMapped, true);
+  assert.equal(rooms.find(entry => entry.room.id === 'room-241').entranceRouteMapped, false);
+  assert.equal(rooms.find(entry => entry.room.id === 'room-235A').entranceRouteMapped, false);
+  pkg.edges[0].destinationRooms = ['room-other'];
+  rooms = buildRoomCatalog([pkg])[0].rooms;
+  assert.equal(rooms.find(entry => entry.room.id === 'room-235').entranceRouteMapped, false);
+  pkg.edges[0] = { ...pkg.edges[0], from: 'door', to: 'entry', destinationRooms: undefined };
+  assert.equal(buildRoomCatalog([pkg])[0].rooms.find(entry => entry.room.id === 'room-235').entranceRouteMapped, false);
+});

@@ -35,7 +35,6 @@ import { useAccessibilityPreferences, accessibilityControlState } from "../hooks
 import { useAuthGuard } from "../hooks/use-auth-guard";
 import defaultRoutePoints from "../data/route-points.json";
 import { openUserStudySurvey } from "../utils/user-study-survey";
-import { indoorReviewAvailable } from "../indoor/private-data";
 import { useFocusEffect } from "expo-router";
 
 type SettingsIconName = keyof typeof MaterialCommunityIcons.glyphMap | "reduce-motion";
@@ -57,6 +56,9 @@ const KEYS_TO_DELETE = [
   "mapqp_temp_code_session",
   "mapqp_temp_code_expires_at",
   "wpi_map_last_location",
+  "wpi_map_saved_locations",
+  "wpi_map_saved_rooms",
+  "wpi_map_recent_searches",
 ];
 
 export default function SettingsPage() {
@@ -770,11 +772,6 @@ function SignalSettings({ from, mapVersion, onBack, onHome, onDelete,
             description="Send a bug report to the mapQP team."
             accessibilityHint="Opens the form to submit a bug report."
             onPress={() => router.push("/report-bug")} />
-          {__DEV__ && indoorReviewAvailable() && <SignalActionRow label="Indoor Floor Review"
-            description="Development only: review calibrated floor plans on the map."
-            accessibilityLabel="Indoor Floor Review. Development only: review calibrated floor plans on the map."
-            accessibilityHint="Opens the indoor floor review screen. Use Back to return to Settings."
-            onPress={() => router.push("/indoor-floor-review")} />}
           <View style={[signalStyles.preferenceRow, stacked && signalStyles.stackedRow]}>
             <SignalText size={15} color={SIGNAL.status}>Route data version</SignalText>
             <SignalText size={15} color={SIGNAL.status}>v{mapVersion}</SignalText>
