@@ -164,7 +164,7 @@ export default React.memo(function BuildingPicker({
     }))]));
   }, [catalog]);
   const hasRooms = roomsByBuilding.size > 0;
-  const auxiliaryVisible = hasRooms && auxiliarySearch && !value && (accessibilityControls || hasSelectedDestination);
+  const auxiliaryVisible = hasRooms && auxiliarySearch && accessibilityControls && !hasSelectedDestination;
   const typedQuery = auxiliaryVisible ? auxiliaryQuery : query;
   const roomResults = useMemo(() => searchRooms(typedQuery, catalog), [typedQuery, catalog]);
   const [isOpen, setIsOpen] = useState(false);
@@ -725,7 +725,7 @@ export default React.memo(function BuildingPicker({
   const matchingBuildings = auxiliaryVisible && hasSelectedDestination ? [] : buildings.filter((building) =>
     normalizeDestinationQuery(building.name).includes(normalizeDestinationQuery(typedQuery))
   );
-  const auxiliaryLabel = hasSelectedDestination ? "Search rooms" : "Search destinations";
+  const auxiliaryLabel = "Search destinations";
   const roomText = { fontSize: 15 * fontSize, color: accessibleText.color, fontWeight: accessibleText.fontWeight };
   const roomSurface = presentation.dark ? presentation.tokens.surface : vision.color("#fff", "backgroundColor");
   const roomPanel = [
@@ -991,6 +991,30 @@ export default React.memo(function BuildingPicker({
         </View>
       )}
 
+      {!accessibilityControls && showSavedOnly && isOpen && !roomPreview && !isBuildingSelectorOpen && (
+        <ScrollView
+          style={[styles.dropdown, styles.searchDropdown, accessibleBorder, { maxHeight: Math.min(340, windowHeight * .35) }]}
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="always"
+        >
+          <View style={styles.dropdownHeader}>
+            <Text maxFontSizeMultiplier={2.5} style={[styles.dropdownHeaderText, { fontSize: 12 * fontSize }, accessibleText]}>
+              Saved Locations
+            </Text>
+          </View>
+          {savedCount > 0 ? (
+            <>{savedBuildings.map((building) => renderBuildingRow(building, value === building.id))}
+              {savedRooms.map((room) => renderSavedRoom(room, false))}</>
+          ) : (
+            <View style={styles.emptyState}>
+              <Text maxFontSizeMultiplier={2.5} style={[styles.emptyStateText, { fontSize: 14 * fontSize }, accessibleText]}>
+                No saved locations yet.
+              </Text>
+            </View>
+          )}
+        </ScrollView>
+      )}
+
       {!accessibilityControls && (
         <View style={[styles.inputWrapper, {
           flexDirection: stackedSearchActions ? "column" : "row",
@@ -1218,7 +1242,7 @@ export default React.memo(function BuildingPicker({
         </View>
       )}
 
-      {hasRooms && !value && (accessibilityControls || hasSelectedDestination) && (
+      {hasRooms && accessibilityControls && !hasSelectedDestination && (
         <TouchableOpacity accessibilityRole="button"
           accessibilityState={{ expanded: auxiliaryVisible }}
           onPress={() => {
@@ -1335,7 +1359,7 @@ export default React.memo(function BuildingPicker({
         </TouchableOpacity>
       )}
 
-      {!roomPreview && isOpen && (auxiliaryVisible ? (!hasSelectedDestination || !!normalizeDestinationQuery(typedQuery)) : isInputFocused && !hasSelectedDestination) && (
+      {!roomPreview && !showSavedOnly && isOpen && (auxiliaryVisible ? (!hasSelectedDestination || !!normalizeDestinationQuery(typedQuery)) : isInputFocused && !hasSelectedDestination) && (
         <ScrollView
           ref={resultsScroll}
           style={[styles.dropdown, styles.searchDropdown, accessibleBorder,
@@ -1343,40 +1367,7 @@ export default React.memo(function BuildingPicker({
           nestedScrollEnabled
           keyboardShouldPersistTaps="always"
         >
-          {showSavedOnly ? (
-            <>
-              <View style={styles.dropdownHeader}>
-                <Text key={`picker-text-8-${fontSize}-${systemFontScale}`}
-                  maxFontSizeMultiplier={2.5}
-                  style={[
-                    styles.dropdownHeaderText,
-                    { fontSize: 12 * fontSize },
-                    accessibleText,
-                  ]}
-                >
-                  Saved Locations
-                </Text>
-              </View>
-
-              {savedCount > 0 ? (
-                <>{savedBuildings.map((building) => renderBuildingRow(building, value === building.id))}
-                  {savedRooms.map((room) => renderSavedRoom(room, false))}</>
-              ) : (
-                <View style={styles.emptyState}>
-                  <Text key={`picker-text-9-${fontSize}-${systemFontScale}`}
-                    maxFontSizeMultiplier={2.5}
-                    style={[
-                      styles.emptyStateText,
-                      { fontSize: 14 * fontSize },
-                      accessibleText,
-                    ]}
-                  >
-                    No saved locations yet.
-                  </Text>
-                </View>
-              )}
-            </>
-          ) : isQueryEmpty ? (
+          {isQueryEmpty ? (
             recentDestinations.length > 0 && (
               <View>
                 <View style={styles.dropdownHeader}>

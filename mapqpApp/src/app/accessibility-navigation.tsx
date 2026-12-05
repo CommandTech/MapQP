@@ -126,7 +126,9 @@ export default function Home() {
     setShowRecenter,
     activeTargetKey,
   } = useMapNavigation(buildings, { onJourneyEvent: onJourneyNavigationEvent, onRawFix: publishRawFix });
-  const pressureFloor = usePressureFloorReference(focused && __DEV__ && !!loadPrivateIndoorData().pressureProfiles?.length);
+  const privateData = loadPrivateIndoorData();
+  const pressureFloor = usePressureFloorReference(focused && __DEV__ &&
+    (privateData.packages.some(pkg => !!pkg.pressureProfile) || !!privateData.pressureProfiles?.length));
   const [manualIndoorLaunch, setManualIndoorLaunch] = useState<IndoorLaunch>();
   const startInside = useCallback((destination: IndoorLaunch["destination"], origins?: IndoorLaunch["origins"]) => {
     setManualIndoorLaunch({ destination, mode: "accessibility", origins });

@@ -6,8 +6,8 @@
 //
 // Coordinates. All stored geometry uses WGS84 latitude/longitude in decimal degrees. Calculations convert to local
 // east/north metres (see plan-alignment.ts). Coordinate *precision* (how many decimals are stored) is not measurement
-// *accuracy*: a point stored to 1 cm may only be known to a few metres. Measured inputs therefore carry their own
-// `accuracyMeters` and `source`.
+// *accuracy*: a point stored to 1 cm may only be known to a few metres. Source and accuracy metadata may be
+// omitted from preliminary maps, but are required to establish field verification.
 //
 // Accessibility is three-valued. "unknown" is never treated as accessible.
 
@@ -16,7 +16,7 @@ export const BUILDING_SCHEMA_VERSION = 1;
 export type Accessibility = "accessible" | "inaccessible" | "unknown";
 // Restricted areas (for example keycard-only) are excluded from public navigation.
 export type Access = "public" | "restricted" | "unknown";
-export type EvidenceSource = "plan-inferred" | "legacy-catalog" | "user-confirmed" | "field-verified";
+export type EvidenceSource = "plan-inferred" | "user-confirmed" | "field-verified";
 export type Evidence = { source: EvidenceSource; reference: string };
 export type MappingEvidence = {
   geometry?: Evidence;
@@ -35,9 +35,9 @@ export type ReferenceSource = "survey" | "plan-dimension" | "gps" | "satellite" 
 export type ReferencePoint = LatLng & {
   id: string;
   px: Pixel;
-  source: ReferenceSource;
+  source?: ReferenceSource;
   // Estimated accuracy of lat/lng for this point (one standard deviation, metres), not its stored precision.
-  accuracyMeters: number;
+  accuracyMeters?: number;
   note?: string;
 };
 
@@ -54,9 +54,11 @@ export type FloorPlan = {
   asset: string;
   widthPx: number;
   heightPx: number;
-  calibration: {
+  // Geographic image corners, clockwise from the top-left except for bottom-left.
+  placement?: { topLeft: LatLng; topRight: LatLng; bottomLeft: LatLng };
+  calibration?: {
     status: CalibrationStatus;
-    referencePoints: ReferencePoint[];
+    referencePoints?: ReferencePoint[];
     checkDistances?: CheckDistance[];
     verifiedOn?: string;
     note?: string;
@@ -102,8 +104,6 @@ export type Room = {
   id: string; number: string; name: string; aliases?: string[]; floor: string; doors: string[];
   labelPosition?: LatLng;
   planLabel?: string;
-  nameEvidence?: Evidence;
-  geometryEvidence?: Evidence;
   unmappedReason?: string;
 };
 
@@ -131,6 +131,7 @@ export type BuildingPackage = {
   edges: IndoorEdge[];
   rooms: Room[];
   entrances: Entrance[];
+  pressureProfile?: import("./indoor-floor-detection").PressureProfile;
   mapping?: {
     status: "preliminary" | "field-verified";
     unresolved: { floor: string; kind: "doorway" | "corridor" | "connector" | "entrance"; reference: string; reason: string }[];

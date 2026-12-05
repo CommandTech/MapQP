@@ -19,7 +19,7 @@ function load(file) {
   new Function('exports', 'require', outputText)(exports, (name) => load(name.replace(/^\.\//, '')));
   return exports;
 }
-const { fitPlanAlignment, distanceMeters, ALIGNMENT_LIMITS } = load('plan-alignment');
+const { fitPlanAlignment, getPlanAlignment, distanceMeters, ALIGNMENT_LIMITS } = load('plan-alignment');
 const { validateBuildingPackage } = load('validate-building');
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -48,6 +48,48 @@ test('alignment recovers the ground-truth scale and rotation, and round-trips pi
   assert.ok(alignment.coverage > 0.99, 'corner points cover the whole plan');
   // The corners Phase 2 needs for drawing are the ground-truth corners.
   assert.ok(distanceMeters(alignment.corners.topRight, truthPixelToLatLng([1000, 0])) < 0.01);
+});
+
+test('geographic corners preserve the fitted image placement and inverse mapping', () => {
+  const floorPlan = plan('synthetic/floor');
+  const original = fitPlanAlignment(floorPlan, floorPlan.calibration.referencePoints);
+  floorPlan.placement = original.corners;
+  delete floorPlan.calibration.referencePoints;
+  const alignment = getPlanAlignment(floorPlan);
+  assert.ok(alignment);
+  for (const px of [[0, 0], [123.4, 456.7], [1000, 500], [640, 12]]) {
+    const position = alignment.pixelToLatLng(px);
+    assert.ok(distanceMeters(position, original.pixelToLatLng(px)) < 0.00001);
+    const back = alignment.latLngToPixel(position);
+    near(back[0], px[0], 1e-6, 'x');
+    near(back[1], px[1], 1e-6, 'y');
+  }
+});
+
+test('geographic placement is validated and cannot claim field verification without evidence', () => {
+  const data = fixture();
+  const floorPlan = data.pkg.floors[0].plan;
+  floorPlan.placement = fitPlanAlignment(floorPlan, floorPlan.calibration.referencePoints).corners;
+  delete floorPlan.calibration.referencePoints;
+  delete floorPlan.calibration.checkDistances;
+  assert.deepEqual(validate(data).errors, [], messages(validate(data).errors));
+  floorPlan.calibration.status = 'field-verified';
+  assert.ok(hasIssue(validate(data).errors, /calibration\.status$/, /requires measured reference points/));
+  delete floorPlan.calibration;
+  const direct = validate(data);
+  assert.deepEqual(direct.errors, [], messages(direct.errors));
+  assert.equal(direct.calibration[0].status, 'preliminary');
+  assert.equal(direct.fieldVerified, false);
+  floorPlan.placement.bottomLeft = floorPlan.placement.topRight;
+  assert.ok(hasIssue(validate(data).errors, /placement$/, /unmirrored floor plan/));
+  floorPlan.placement.topRight = { lat: 999, lng: 0 };
+  assert.ok(hasIssue(validate(data).errors, /placement$/, /latitude\/longitude/));
+});
+
+test('a floor plan without placement or calibration is rejected', () => {
+  const data = fixture();
+  delete data.pkg.floors[0].plan.calibration;
+  assert.ok(hasIssue(validate(data).errors, /floors\[0\]\.plan$/, /placement or calibration/));
 });
 
 test('a reference point with a 3 m error rejects the calibration and is named as the inconsistent point', () => {
@@ -106,6 +148,40 @@ test('preliminary calibration is valid but reported as preliminary, never as fie
   assert.equal(result.fieldVerified, false);
   assert.ok(result.calibration.every((report) => report.status === 'preliminary' && report.valid));
   assert.ok(hasIssue(result.warnings, /calibration\.status$/, /Preliminary calibration/));
+});
+
+test('reference point provenance may be omitted for preliminary maps but is required for field verification', () => {
+  const data = fixture();
+  const calibration = data.pkg.floors[0].plan.calibration;
+  for (const point of calibration.referencePoints) {
+    delete point.source;
+    delete point.accuracyMeters;
+  }
+  const preliminary = validate(data);
+  assert.deepEqual(preliminary.errors, [], messages(preliminary.errors));
+  assert.equal(preliminary.calibration[0].valid, true);
+
+  calibration.status = 'field-verified';
+  calibration.verifiedOn = '2026-12-10';
+  const claimed = validate(data);
+  assert.ok(hasIssue(claimed.errors, /calibration\.status$/, /nw, ne, se, sw do not qualify/), messages(claimed.errors));
+  assert.equal(claimed.calibration[0].valid, false);
+
+  for (const point of calibration.referencePoints) point.source = 'survey';
+  assert.ok(hasIssue(validate(data).errors, /calibration\.status$/, /nw, ne, se, sw do not qualify/));
+  for (const point of calibration.referencePoints) {
+    delete point.source;
+    point.accuracyMeters = 0.1;
+  }
+  assert.ok(hasIssue(validate(data).errors, /calibration\.status$/, /nw, ne, se, sw do not qualify/));
+});
+
+test('invalid optional reference point provenance is rejected', () => {
+  for (const [field, value] of [['source', 'unknown'], ['accuracyMeters', 0], ['accuracyMeters', null]]) {
+    const data = fixture();
+    data.pkg.floors[0].plan.calibration.referencePoints[0][field] = value;
+    assert.ok(hasIssue(validate(data).errors, /referencePoints\[0\]$/, /valid source and accuracyMeters/));
+  }
 });
 
 test('field-verified calibration requires on-site sub-metre points, a passing check distance and a date', () => {

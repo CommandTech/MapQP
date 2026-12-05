@@ -1,7 +1,6 @@
 const floor = { id: 'floor-2', ordinal: 2, label: '2' };
-const provenance = { source: 'legacy-catalog', reference: 'Synthetic legacy catalog' };
 const room = (number, name = `Room ${number}`, doors = [], aliases) => ({
-  id: `room-${number}`, number, name, floor: floor.id, doors, aliases, nameEvidence: provenance,
+  id: `room-${number}`, number, name, floor: floor.id, doors, aliases,
 });
 const building = (buildingId, name, rooms) => ({
   buildingId, name, revision: 'synthetic', schemaVersion: 1, outdoorBuildingName: name,

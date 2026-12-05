@@ -2,10 +2,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { decodePng } = require('./derive-plan-calibration.cjs');
 const { loadIndoor } = require('./load-indoor-modules.cjs');
+const { formatIndoorPackage } = require('./format-indoor-package.cjs');
 
 const app = path.join(__dirname, '..');
-const { fitPlanAlignment, distanceMeters } = loadIndoor('plan-alignment');
+const { getPlanAlignment, distanceMeters } = loadIndoor('plan-alignment');
 const { validateBuildingPackage } = loadIndoor('validate-building');
+const { decodeIndoorPackage, encodeIndoorPackage } = loadIndoor('package-format');
 const outdoor = require('../src/data/wpi-buildings.json');
 const reference = (source, text) => ({ source, reference: text });
 const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -60,13 +62,13 @@ function closestOnSpine(coords, segments) {
 }
 
 // `loadImage` reads a floor-plan image (default: the private PNG); tests pass synthetic images.
-function generate(pkg, definition, legacy, privateRoot, { loadImage = decodePng } = {}) {
+function generate(pkg, definition, privateRoot, { loadImage = decodePng } = {}) {
   const entranceIds = new Set(pkg.entrances.map(({ node }) => node));
   const entrances = pkg.nodes.filter(({ id }) => entranceIds.has(id));
   const geometry = reference('plan-inferred', 'Reviewed numbered plan registered to original blank plan');
-  const nameEvidence = reference('legacy-catalog', definition.legacyRef);
-  const legacyByNumber = new Map(legacy.rooms.map((entry) => [entry.roomNum.toUpperCase(), entry]));
-  const usedLegacy = new Set();
+  // The package itself is the room catalog: preserve its names and rooms that are not on the plan.
+  const previousRooms = new Map(pkg.rooms.map((room) => [roomId(room.floor, room.number), room]));
+  const usedRooms = new Set();
   const nodes = [];
   const edges = [];
   const rooms = [];
@@ -83,7 +85,7 @@ function generate(pkg, definition, legacy, privateRoot, { loadImage = decodePng 
     const floor = pkg.floors.find(({ id }) => id === spec.floor);
     if (!floor?.plan) throw Error(`No calibrated floor ${spec.floor}`);
     const { id } = floor;
-    const alignment = fitPlanAlignment(floor.plan, floor.plan.calibration.referencePoints);
+    const alignment = getPlanAlignment(floor.plan);
     if (!alignment) throw Error(`Could not align floor ${id}`);
     const { forward, inverse } = registerTransform(spec.register);
     const imagePath = path.join(privateRoot, 'floor-plans', `${floor.plan.asset}.png`);
@@ -210,13 +212,12 @@ function generate(pkg, definition, legacy, privateRoot, { loadImage = decodePng 
     const roomDoorPx = new Map();
     for (const line of spec.rooms.trim().split(/\r?\n/)) {
       const [number, x, y, doorX, doorY, spine] = line.trim().split(/\s+/);
-      const legacyRoom = legacyByNumber.get(number);
-      if (legacyRoom) usedLegacy.add(number);
-      const room = { id: roomId(id, number), number, name: legacyRoom?.name ?? `Room ${number}`, floor: id, doors: [],
+      const roomKey = roomId(id, number);
+      const previousRoom = previousRooms.get(roomKey);
+      if (previousRoom) usedRooms.add(roomKey);
+      const room = { id: roomKey, number, name: previousRoom?.name ?? `Room ${number}`, floor: id, doors: [],
         ...(x !== undefined ? { labelPosition: alignment.pixelToLatLng(forward([+x, +y])) } : {}),
-        ...(spec.planLabels?.[number] ? { planLabel: spec.planLabels[number] } : {}),
-        geometryEvidence: geometry,
-        ...(legacyRoom ? { nameEvidence } : {}) };
+        ...(spec.planLabels?.[number] ? { planLabel: spec.planLabels[number] } : {}) };
       rooms.push(room);
       if (x !== undefined) record.labels.push({ number, display: room.planLabel ?? number, point: forward([+x, +y]) });
       if (spine) {
@@ -381,10 +382,8 @@ function generate(pkg, definition, legacy, privateRoot, { loadImage = decodePng 
     for (const [kind, ref, reason] of spec.unresolved ?? []) review(kind, ref, reason);
   }
 
-  const legacyConnectors = new Set();
   for (const [connector, stops] of byConnector) {
-    const { kind, legacyNumber, seconds, timingReference, serviceEvidence } = definition.connectors[connector];
-    if (legacyByNumber.has(legacyNumber)) legacyConnectors.add(legacyNumber);
+    const { kind, seconds, timingReference, serviceEvidence } = definition.connectors[connector];
     stops.sort((a, b) => a.ordinal - b.ordinal);
     for (let i = 1; i < stops.length; i++) {
       const [from, to] = [stops[i - 1], stops[i]];
@@ -398,13 +397,11 @@ function generate(pkg, definition, legacy, privateRoot, { loadImage = decodePng 
       });
     }
   }
-  for (const [number, room] of legacyByNumber) {
-    if (usedLegacy.has(number) || legacyConnectors.has(number)) continue;
-    const floors = [...new Set(room.entrances.map(({ floor }) => String(floor)))];
-    const floor = floors.length === 1 && pkg.floors.find(({ ordinal }) => String(ordinal) === floors[0]);
-    if (!floor) throw Error(`No unique legacy floor for ${number}`);
-    rooms.push({ id: roomId(floor.id, number), number, name: room.name, floor: floor.id, doors: [], nameEvidence,
-      unmappedReason: 'Legacy catalog entry. No corresponding label or distinct doorway could be corroborated on the recovered numbered plan.' });
+  for (const [key, room] of previousRooms) {
+    if (usedRooms.has(key)) continue;
+    const { nameEvidence, geometryEvidence, ...retained } = room;
+    rooms.push({ ...retained, doors: [], unmappedReason: room.unmappedReason ??
+      'No corresponding label or distinct doorway could be corroborated on the recovered numbered plan.' });
   }
   const result = { ...pkg, revision: definition.revision, nodes, edges, rooms,
     mapping: { status: 'preliminary', unresolved } };
@@ -448,16 +445,13 @@ function generate(pkg, definition, legacy, privateRoot, { loadImage = decodePng 
       components: components.sort((a, b) => b - a) };
   });
   const validation = validateBuildingPackage(result, outdoor);
-  const report = { stats, failedSegments, unresolved, validation,
-    catalog: { matched: usedLegacy.size, connectors: [...legacyConnectors],
-      legacyOnly: [...legacyByNumber.keys()].filter((number) => !usedLegacy.has(number) && !legacyConnectors.has(number)),
-      planOnly: rooms.filter((room) => !legacyByNumber.has(room.number)).map(({ number }) => number) } };
+  const report = { stats, failedSegments, unresolved, validation };
   return { result, report, debug };
 }
 
 if (require.main === module) {
   const args = process.argv.slice(2);
-  if (args.length < 2) throw Error('Usage: node scripts/build-indoor-mapping.cjs <private mapping.cjs> <private legacy.json> [--write]');
+  if (!args.length || args[0].startsWith('--')) throw Error('Usage: node scripts/build-indoor-mapping.cjs <private mapping.cjs> [--write]');
   const privateRoot = path.join(app, 'private');
   const privateFile = (file) => {
     const full = fs.realpathSync(path.resolve(file));
@@ -466,10 +460,9 @@ if (require.main === module) {
   };
   const definition = require(privateFile(args[0]));
   if (!/^[a-z0-9-]+$/.test(definition.building)) throw Error('Invalid building ID.');
-  const legacy = JSON.parse(fs.readFileSync(privateFile(args[1]), 'utf8'));
   const packageFile = path.join(privateRoot, 'packages', `${definition.building}.json`);
-  const pkg = JSON.parse(fs.readFileSync(packageFile, 'utf8'));
-  const { result, report, debug } = generate(pkg, definition, legacy, privateRoot);
+  const pkg = decodeIndoorPackage(JSON.parse(fs.readFileSync(packageFile, 'utf8')));
+  const { result, report, debug } = generate(pkg, definition, privateRoot);
   const destination = path.join(privateRoot, 'mapping', definition.building);
   fs.mkdirSync(destination, { recursive: true });
   const write = (file, data) => fs.writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
@@ -482,7 +475,7 @@ if (require.main === module) {
     process.exitCode = 1;
   } else if (args.includes('--write')) {
     const temporary = `${packageFile}.tmp`;
-    write(temporary, result);
+    fs.writeFileSync(temporary, formatIndoorPackage(encodeIndoorPackage(result)));
     fs.renameSync(temporary, packageFile);
   }
 }

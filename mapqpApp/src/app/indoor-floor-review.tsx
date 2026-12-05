@@ -304,9 +304,10 @@ function FloorReview() {
                 Calibration: {report.status}{report.valid ? ", within limits" : ", NOT within limits"}
               </Text>
               {report.metersPerPixel !== undefined && <Text style={text()}>
-                Scale {report.metersPerPixel.toFixed(4)} m per pixel · rotation {report.rotationDegrees?.toFixed(1)}° from north ·
-                {" "}error {report.rmsMeters?.toFixed(2)} m RMS, worst {report.maxResidualMeters?.toFixed(2)} m · points cover
-                {" "}{((report.coverage ?? 0) * 100).toFixed(0)} % of the plan</Text>}
+                Scale {report.metersPerPixel.toFixed(4)} m per pixel · rotation {report.rotationDegrees?.toFixed(1)}° from north
+                {report.rmsMeters !== undefined && report.maxResidualMeters !== undefined && report.coverage !== undefined
+                  ? ` · error ${report.rmsMeters.toFixed(2)} m RMS, worst ${report.maxResidualMeters.toFixed(2)} m · points cover ${(report.coverage * 100).toFixed(0)} % of the plan`
+                  : ""}</Text>}
               {(report.residuals ?? []).map((residual) => <Text key={residual.id} style={text()}>
                 Point {residual.id}: {residual.meters.toFixed(2)} m from the fit
                 {residual.leaveOneOutMeters !== undefined ? `, ${residual.leaveOneOutMeters.toFixed(2)} m from the other points' fit` : ""}</Text>)}

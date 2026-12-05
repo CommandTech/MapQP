@@ -132,6 +132,8 @@ test('the private index lists packages, floor plans, and pressure profiles, igno
   // Development field tools ship only with private packages.
   assert.match(index, /export const PositioningSession = require/);
   assert.match(index, /export const SensorStrip = require/);
+  fs.unlinkSync(path.join(root, 'pressure-profiles', 'test-hall.json'));
+  assert.match(generatePrivateIndex(root), /export const FloorDetectionPanel = require/, 'embedded profiles need the panel without a separate profile file');
   fs.writeFileSync(path.join(root, 'field-scenarios.json'), '[]');
   assert.match(generatePrivateIndex(root), /export const FieldPanel = require/);
 });
@@ -294,11 +296,53 @@ test('the review overlay input places a calibrated floor and explains an uncalib
   assert.equal(placed.placed, true);
   assert.equal(placed.points.filter((point) => point.kind === 'reference').length, 4);
   assert.ok(placed.points.every((point) => point.kind !== 'reference' || Math.abs(point.fittedLat - point.lat) < 1e-6));
+  const directFloor = { ...pkg.floors[0], plan: { ...pkg.floors[0].plan, placement: placed.alignment.corners } };
+  delete directFloor.plan.calibration;
+  const direct = floorOverlayInput(pkg, directFloor);
+  assert.equal(direct.placed, true, 'geographic placement works without pixel reference points');
+  assert.deepEqual(direct.alignment.corners, placed.alignment.corners);
+  assert.equal(direct.points.filter((point) => point.kind === 'reference').length, 0);
   assert.equal(floorOverlayInput(pkg, { id: 'x', ordinal: 9, label: 'x' }).placed, false);
   const uncalibrated = { ...pkg.floors[1], plan: { ...pkg.floors[1].plan, calibration: { status: 'preliminary', referencePoints: [] } } };
   assert.match(floorOverlayInput(pkg, uncalibrated).reason, /Not calibrated/);
   const [review] = reviewBuildings([{ ...pkg, floors: [pkg.floors[1], pkg.floors[0]] }]);
   assert.deepEqual(review.floors.map((floor) => floor.id), ['1', '2'], 'floors in vertical order');
+});
+
+test('Unity floor placements draw correctly and support indoor starts without pixel reference points', () => {
+  const file = path.join(APP, 'private/packages/unity-hall.json');
+  if (!fs.existsSync(file)) return;
+  const { decodeIndoorPackage } = load('indoor/package-format');
+  const { floorOverlayInput } = load('indoor/private-data');
+  const { indoorStartCandidates } = load('indoor/indoor-start-location');
+  const pkg = decodeIndoorPackage(JSON.parse(fs.readFileSync(file, 'utf8')));
+  const nodes = new Map(pkg.nodes.map(node => [node.id, node]));
+  const { map, window } = fakeLeaflet();
+  for (const floor of pkg.floors) {
+    const plan = floor.plan;
+    assert.ok(plan.placement && !plan.calibration?.referencePoints);
+    const overlay = floorOverlayInput(pkg, floor);
+    assert.equal(overlay.placed, true, floor.id);
+    const { alignment } = overlay;
+    const testPixels = [[0, 0], [plan.widthPx, 0], [0, plan.heightPx], [plan.widthPx * 0.37, plan.heightPx * 0.62]];
+    for (const pixel of testPixels) {
+      const roundTrip = alignment.latLngToPixel(alignment.pixelToLatLng(pixel));
+      assert.ok(Math.hypot(roundTrip[0] - pixel[0], roundTrip[1] - pixel[1]) < 1e-5, floor.id);
+    }
+    window.setIndoorOverlay({ imageUri: 'plan', corners: alignment.corners, widthPx: plan.widthPx, heightPx: plan.heightPx });
+    assert.ok(map.layers.some(layer => layer._corners), `${floor.id} overlay mounted`);
+    const eligible = pkg.edges.filter(edge => edge.kind === 'walk' && edge.access !== 'restricted' &&
+      !edge.destinationRooms?.length && !edge.entranceConnection && nodes.get(edge.from)?.floor === floor.id && nodes.get(edge.to)?.floor === floor.id);
+    const candidates = eligible.flatMap(edge => {
+      const from = nodes.get(edge.from), to = nodes.get(edge.to);
+      const fix = { latitude: (from.lat + to.lat) / 2, longitude: (from.lng + to.lng) / 2, accuracy: 3, timestamp: 1000 };
+      return indoorStartCandidates(pkg, fix, 1000).filter(candidate => candidate.floorId === floor.id);
+    });
+    assert.ok(candidates.length, `${floor.id} accepts a mapped corridor as an indoor start`);
+    const outside = alignment.pixelToLatLng([plan.widthPx * 10, plan.heightPx * 10]);
+    assert.equal(indoorStartCandidates(pkg, { latitude: outside.lat, longitude: outside.lng, accuracy: 3, timestamp: 1000 }, 1000).length, 0);
+  }
+  window.setIndoorOverlay(null);
 });
 
 test('the export scanner finds private plans, package strings, pressure profiles and the floor experiment', () => {

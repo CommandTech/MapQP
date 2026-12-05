@@ -13,6 +13,7 @@ const path = require('node:path');
 const ts = require('typescript');
 const { compile, loadIndoor } = require('./load-indoor-modules.cjs');
 const { syncPrivateData } = require('./sync-private-data.cjs');
+const { formatIndoorPackage } = require('./format-indoor-package.cjs');
 
 const APP = path.join(__dirname, '..');
 const PRIVATE = path.join(APP, 'private');
@@ -37,7 +38,7 @@ function pngSize(file) {
 
 function readPackage(building) {
   const file = path.join(PRIVATE, 'packages', `${building}.json`);
-  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+  return fs.existsSync(file) ? loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(file, 'utf8'))) : null;
 }
 
 function outdoorBuildings() {
@@ -119,7 +120,10 @@ const server = http.createServer(async (request, response) => {
       const pkg = JSON.parse(await readBody(request));
       if (!pkg || pkg.schemaVersion !== 1 || pkg.buildingId !== save[1]) return json(response, 400, { error: 'Package building ID must match.' });
       fs.mkdirSync(path.join(PRIVATE, 'packages'), { recursive: true });
-      fs.writeFileSync(path.join(PRIVATE, 'packages', `${save[1]}.json`), `${JSON.stringify(pkg, null, 2)}\n`);
+      const target = path.join(PRIVATE, 'packages', `${save[1]}.json`);
+      const existing = fs.existsSync(target) ? JSON.parse(fs.readFileSync(target, 'utf8')) : undefined;
+      const stored = existing?.connections ? loadIndoor('package-format').encodeIndoorPackage(pkg) : pkg;
+      fs.writeFileSync(target, existing?.connections ? formatIndoorPackage(stored) : `${JSON.stringify(stored, null, 2)}\n`);
       syncPrivateData(PRIVATE);
       const { validateBuildingPackage } = loadIndoor('validate-building');
       return json(response, 200, { saved: true, validation: validateBuildingPackage(pkg, outdoorBuildings()) });

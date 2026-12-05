@@ -30,14 +30,13 @@ test('meaningful names and aliases support partial queries and can be building-q
   assert.equal(searchRooms('241', catalog)[0].meaningfulName, undefined);
 });
 
-test('search retains doorway IDs, provenance, access uncertainty, and unmapped rooms', () => {
+test('search retains doorway IDs, access uncertainty, and unmapped rooms', () => {
   const [mapped] = searchRooms('Unity Hall 235', catalog);
   assert.deepEqual(mapped.destination, {
     kind: 'room', buildingId: 'unity', roomId: 'room-235', floorId: 'floor-2', doorwayIds: ['door'],
   });
   assert.equal(mapped.doorwayAccess, 'unknown');
   assert.equal(mapped.mapping, 'preliminary');
-  assert.equal(mapped.room.nameEvidence.source, 'legacy-catalog');
   assert.equal(searchRooms('235A', catalog)[0].doorwayAccess, 'restricted');
   const [unmapped] = searchRooms('241', catalog);
   assert.equal(unmapped.mapping, 'unmapped');

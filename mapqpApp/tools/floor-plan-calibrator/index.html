@@ -91,7 +91,7 @@
   </div>
 
   <script type="module">
-    import { fitPlanAlignment, checkDistances, ALIGNMENT_LIMITS } from '/lib/plan-alignment.js';
+    import { fitPlanAlignment, getPlanAlignment, checkDistances, ALIGNMENT_LIMITS } from '/lib/plan-alignment.js';
     import { createFloorPlanLayerClass } from '/lib/floor-plan-layer.js';
     const FloorPlanLayer = createFloorPlanLayerClass(L);
     const $ = (id) => document.getElementById(id);
@@ -99,6 +99,7 @@
 
     let app = null, building = null, pkg = null, floorIndex = 0, dirty = false;
     let points = [], checks = [], selected = null, mode = null, pendingCheck = null, preview = null;
+    let floorDrafts = new Map();
 
     // ---- maps ----
     const planMap = L.map('plan', { crs: L.CRS.Simple, minZoom: -5, maxZoom: 5, zoomSnap: 0.25, attributionControl: false });
@@ -184,6 +185,7 @@
       building = app.buildings.find((entry) => entry.id === id);
       if (!building) return;
       pkg = building.package ? structuredClone(building.package) : null;
+      floorDrafts = new Map();
       $('createCard').hidden = !!pkg;
       if (!pkg) {
         $('newName').value = id.split('-').map((word) => word[0].toUpperCase() + word.slice(1)).join(' ');
@@ -206,8 +208,7 @@
         const number = /(\d+)$/.exec(plan.key);
         const ordinal = number ? Number(number[1]) : pkg.floors.length + 1;
         const id = number ? number[1] : plan.key.split('/')[1];
-        pkg.floors.push({ id, ordinal, label: id, plan: { asset: plan.key, widthPx: plan.widthPx, heightPx: plan.heightPx,
-          calibration: { status: 'preliminary', referencePoints: [], checkDistances: [] } } });
+        pkg.floors.push({ id, ordinal, label: id, plan: { asset: plan.key, widthPx: plan.widthPx, heightPx: plan.heightPx } });
         added++;
       }
       pkg.floors.sort((a, b) => a.ordinal - b.ordinal);
@@ -232,9 +233,13 @@
       floorIndex = index;
       $('floor').value = String(index);
       const current = floor();
-      const calibration = current && current.plan ? current.plan.calibration : { referencePoints: [], checkDistances: [] };
-      points = calibration.referencePoints.map((point) => ({ ...point }));
-      checks = (calibration.checkDistances || []).map((check) => ({ ...check }));
+      const calibration = current?.plan?.calibration ?? {};
+      const draft = floorDrafts.get(current?.id);
+      points = structuredClone(draft?.points || calibration.referencePoints || []);
+      checks = structuredClone(draft?.checks || calibration.checkDistances || []);
+      if (current && !draft) floorDrafts.set(current.id, { points: structuredClone(points), checks: structuredClone(checks),
+        originalPoints: structuredClone(points), originalChecks: structuredClone(checks),
+        originalPlacement: structuredClone(current.plan?.placement), originalCalibration: structuredClone(current.plan?.calibration) });
       selected = null;
       const info = planInfo();
       if (planImage) planMap.removeLayer(planImage);
@@ -250,32 +255,52 @@
       render(true);
     }
 
-    // Keeps the edited floor's points in the package (only complete points and checks are kept).
+    // Reference points are a temporary editing aid; only the fitted geographic image corners are stored.
     function storeFloor() {
       const current = floor();
       if (!current || !current.plan) return;
-      const previous = current.plan.calibration.status;
-      current.plan.calibration = {
-        // The tool only ever produces preliminary calibrations; field verification is a separate, evidenced step.
-        status: 'preliminary',
-        referencePoints: points.filter(complete).map(({ id, px, lat, lng, source, accuracyMeters, note }) =>
-          ({ id, px, lat, lng, source, accuracyMeters, ...(note ? { note } : {}) })),
-        checkDistances: checks.filter((check) => Number.isFinite(check.meters) && check.meters > 0)
-          .map(({ fromPx, toPx, meters, accuracyMeters, note }) => ({ fromPx, toPx, meters, accuracyMeters, ...(note ? { note } : {}) })),
-        ...(current.plan.calibration.note ? { note: current.plan.calibration.note } : {}),
-      };
+      const original = floorDrafts.get(current.id) || {};
+      const originalPoints = original.originalPoints || [];
+      floorDrafts.set(current.id, { ...original, points: structuredClone(points), checks: structuredClone(checks), originalPoints });
+      if (JSON.stringify(points) === JSON.stringify(originalPoints)) {
+        if (original.originalPlacement === undefined) delete current.plan.placement;
+        else current.plan.placement = structuredClone(original.originalPlacement);
+        if (original.originalCalibration === undefined) delete current.plan.calibration;
+        else current.plan.calibration = structuredClone(original.originalCalibration);
+        return;
+      }
+      const usable = points.filter(complete);
+      const alignment = usable.length >= 3 ? fitPlanAlignment(current.plan, usable) : undefined;
+      if (!alignment) return;
+      const previous = current.plan.calibration?.status;
+      current.plan.placement = alignment.corners;
+      if (current.plan.calibration) {
+        // Existing field-verification metadata no longer applies to an edited placement.
+        current.plan.calibration = {
+          status: 'preliminary',
+          ...(current.plan.calibration.note ? { note: current.plan.calibration.note } : {}),
+        };
+      }
       if (previous === 'field-verified') say('This floor was field-verified; editing it makes it preliminary again.', true);
+    }
+
+    function floorWithUnsavedChecks() {
+      for (const [id, draft] of floorDrafts) {
+        if (JSON.stringify(draft.checks) !== JSON.stringify(draft.originalChecks)) return id;
+      }
+      return undefined;
     }
 
     // ---- rendering ----
     function render(fit = false) {
       const info = planInfo();
       const usable = points.filter(complete);
-      const alignment = info && usable.length >= 2 ? fitPlanAlignment({ widthPx: info.widthPx, heightPx: info.heightPx }, usable) : undefined;
+      const fitted = info && usable.length >= 2 ? fitPlanAlignment({ widthPx: info.widthPx, heightPx: info.heightPx }, usable) : undefined;
+      const alignment = fitted || (floor()?.plan && getPlanAlignment(floor().plan));
       renderMarkers(alignment);
       renderPreview(info, alignment, fit);
       renderTables(alignment);
-      renderStats(alignment, usable.length);
+      renderStats(alignment, usable.length, !!fitted);
     }
 
     function pin(text, cls) { return L.divIcon({ className: '', html: `<div class="pin ${cls}">${text}</div>`, iconSize: [0, 0] }); }
@@ -369,11 +394,12 @@
       });
     }
 
-    function renderStats(alignment, usable) {
+    function renderStats(alignment, usable, fitted) {
       const stats = $('stats');
       stats.innerHTML = '';
       const line = (text, ok) => { const p = document.createElement('p'); p.style.margin = '2px 0'; p.textContent = text; if (ok !== undefined) p.className = ok ? 'ok' : 'bad'; stats.append(p); };
       if (!alignment) return line(`${usable} complete point(s). At least 2 place the plan; ${ALIGNMENT_LIMITS.minReferencePoints} are required to check it.`);
+      if (!fitted) return line('Showing the saved placement. Add at least 3 reference points to replace it.');
       const limits = ALIGNMENT_LIMITS;
       line(`Scale: ${alignment.metersPerPixel.toFixed(4)} m per pixel (${(1 / alignment.metersPerPixel).toFixed(1)} px per m)`,
         alignment.metersPerPixel >= limits.minMetersPerPixel && alignment.metersPerPixel <= limits.maxMetersPerPixel);
@@ -402,12 +428,23 @@
     $('save').onclick = async () => {
       if (!pkg) return say('Create the package first.', true);
       storeFloor();
+      const checkFloor = floorWithUnsavedChecks();
+      if (checkFloor) return say(`Floor ${checkFloor}: tape check edits are for preview only and cannot be saved. Reload to discard them.`, true);
+      for (const [id, draft] of floorDrafts) {
+        if (JSON.stringify(draft.points) !== JSON.stringify(draft.originalPoints) &&
+            (draft.points.some((point) => !complete(point)) || draft.points.length < 3 ||
+            !fitPlanAlignment(pkg.floors.find((entry) => entry.id === id).plan, draft.points))) {
+          return say(`Floor ${id} needs at least 3 complete reference points to replace its placement.`, true);
+        }
+      }
       const incomplete = points.length - points.filter(complete).length;
       const response = await fetch(`/api/package/${building.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pkg) });
       const result = await response.json();
       if (!response.ok) return say(`Not saved: ${result.error}`, true);
       building.package = structuredClone(pkg);
       building.validation = result.validation;
+      floorDrafts = new Map();
+      selectFloor(floorIndex);
       setDirty(false);
       showIssues(result.validation);
       say(`Saved private/packages/${building.id}.json.` + (incomplete ? ` ${incomplete} point(s) without a location were not saved.` : '') +

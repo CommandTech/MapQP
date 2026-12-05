@@ -4,7 +4,7 @@ import { AppState, Keyboard, Pressable, ScrollView, StyleSheet, Switch, Text, Te
 import { SafeAreaView } from "react-native-safe-area-context";
 import IndoorPositioningPanel from "../components/indoor-positioning-panel";
 import type { FloorDetectionSnapshot } from "../components/indoor-floor-detection-panel";
-import { validPressureProfile } from "../indoor/indoor-floor-detection";
+import { pressureProfileForPackage } from "../indoor/indoor-floor-detection";
 import IndoorGuidanceMap from "../components/indoor-guidance-map";
 import type { IndoorMapOverlay } from "../components/location-map";
 import type { IndoorReviewLayers } from "../indoor/review-layers";
@@ -64,7 +64,7 @@ export function EmbeddedIndoorGuidance({ combined, launch, onMapData, onClose, o
   const data = loadPrivateIndoorData();
   const pkg = data.packages.find(({ buildingId }) => buildingId === destination?.buildingId);
   if (!pkg || !destination) return null;
-  const pressureProfile = data.pressureProfiles?.find(profile => profile.buildingId === pkg.buildingId && profile.mappingRevision === pkg.revision && validPressureProfile(profile, pkg));
+  const pressureProfile = pressureProfileForPackage(pkg, data.pressureProfiles);
   return <IndoorGuidance pkg={pkg} launch={launch ?? { destination, mode: "standard" }} combined={initialJourney}
     images={data.floorPlanImages} pressureProfile={pressureProfile} FloorDetectionPanel={data.FloorDetectionPanel}
     SensorStrip={data.SensorStrip} onMapData={onMapData} onClose={onClose} onSummary={onSummary} estimatePressureFloor={estimatePressureFloor}
@@ -82,7 +82,7 @@ function IndoorGuidance({ pkg, launch, images, combined, pressureProfile, FloorD
   launch: Launch;
   images: Record<string, number>;
   combined?: CombinedJourney;
-  pressureProfile?: NonNullable<ReturnType<typeof loadPrivateIndoorData>["pressureProfiles"]>[number];
+  pressureProfile?: import("../indoor/indoor-floor-detection").PressureProfile;
   FloorDetectionPanel?: ReturnType<typeof loadPrivateIndoorData>["FloorDetectionPanel"];
   SensorStrip?: ReturnType<typeof loadPrivateIndoorData>["SensorStrip"];
 }) {

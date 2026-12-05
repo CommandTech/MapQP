@@ -5,7 +5,7 @@
 // accurate to millimetres over a building). Image y points down and north points up, so pixel (u, v) is fitted as
 // the complex number w = u - i·v; the fit z = a·w + b then never mirrors the plan, |a| is metres per pixel, and
 // arg(a) is the rotation.
-import type { CheckDistance, LatLng, Pixel, ReferencePoint } from "./building-types";
+import type { CheckDistance, FloorPlan, LatLng, Pixel, ReferencePoint } from "./building-types";
 
 export const ALIGNMENT_LIMITS = {
   minReferencePoints: 3,
@@ -86,6 +86,39 @@ export type PlanAlignment = {
   // Corners for drawing the rotated image on the map.
   corners: { topLeft: LatLng; topRight: LatLng; bottomLeft: LatLng };
 };
+
+// Read the geographic image corners directly. Legacy plans can still be fitted from reference points.
+export function getPlanAlignment(plan: FloorPlan, leaveOneOut = true): PlanAlignment | undefined {
+  const placement = plan.placement;
+  if (!placement) return fitPlanAlignment(plan, plan.calibration?.referencePoints ?? [], leaveOneOut);
+  const { topLeft, topRight, bottomLeft } = placement;
+  const validPoint = (point: LatLng | undefined) => point && Number.isFinite(point.lat) && Number.isFinite(point.lng) &&
+    Math.abs(point.lat) <= 90 && Math.abs(point.lng) <= 180;
+  if (!validPoint(topLeft) || !validPoint(topRight) || !validPoint(bottomLeft) ||
+      !(plan.widthPx > 0) || !(plan.heightPx > 0)) return undefined;
+  const frame = { lat0: topLeft.lat, lng0: topLeft.lng };
+  const right = toLocal(frame, topRight), down = toLocal(frame, bottomLeft);
+  const ux = right.x / plan.widthPx, uy = right.y / plan.widthPx;
+  const vx = down.x / plan.heightPx, vy = down.y / plan.heightPx;
+  const determinant = ux * vy - uy * vx;
+  const widthScale = Math.hypot(ux, uy), heightScale = Math.hypot(vx, vy);
+  // Placements describe a rotated, uniformly scaled image, never a reflection or a collapsed image.
+  if (!Number.isFinite(determinant) || determinant >= 0 || !widthScale || !heightScale ||
+      Math.abs(widthScale - heightScale) > Math.max(widthScale, heightScale) * 0.001 ||
+      Math.abs(ux * vx + uy * vy) > widthScale * heightScale * 0.001) return undefined;
+  const pixelToLatLng = ([x, y]: Pixel) => fromLocal(frame, { x: ux * x + vx * y, y: uy * x + vy * y });
+  const latLngToPixel = (point: LatLng): Pixel => {
+    const local = toLocal(frame, point);
+    return [(local.x * vy - local.y * vx) / determinant, (ux * local.y - uy * local.x) / determinant];
+  };
+  return {
+    frame, metersPerPixel: (widthScale + heightScale) / 2,
+    rotationDegrees: ((-Math.atan2(uy, ux) / RAD) % 360 + 360) % 360,
+    // A stored placement has no independent fit residual or reference-point coverage.
+    residuals: [], rmsMeters: 0, maxResidualMeters: 0, coverage: 0,
+    pixelToLatLng, latLngToPixel, corners: { topLeft, topRight, bottomLeft },
+  };
+}
 
 // Undefined when the points cannot define a transform (fewer than two distinct pixels).
 export function fitPlanAlignment(

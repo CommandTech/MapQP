@@ -20,6 +20,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { loadIndoor } = require('./load-indoor-modules.cjs');
 const { syncPrivateData } = require('./sync-private-data.cjs');
+const { formatIndoorPackage } = require('./format-indoor-package.cjs');
 
 const APP = path.join(__dirname, '..');
 const PRIVATE = path.join(APP, 'private');
@@ -258,16 +259,15 @@ function pointInPolygon([x, y], polygon) {
   return inside;
 }
 
-// Extreme exterior corners of an outline (towards each image corner), as physical reference locations.
-function outlineCorners(outline) {
-  const pick = (score) => outline.reduce((best, p) => (score(p) > score(best) ? p : best), outline[0]);
-  return {
-    'top-left-corner': pick(([x, y]) => -x - y), 'top-right-corner': pick(([x, y]) => x - y),
-    'bottom-left-corner': pick(([x, y]) => -x + y), 'bottom-right-corner': pick(([x, y]) => x + y),
-  };
-}
-
 const round = (value, digits) => Number(value.toFixed(digits));
+function geographicPlacement(transform, frame, width, height) {
+  const { fromLocal } = loadIndoor('plan-alignment');
+  const corner = (px) => {
+    const [x, y] = apply(transform, flip(px));
+    return fromLocal(frame, { x, y });
+  };
+  return { topLeft: corner([0, 0]), topRight: corner([width, 0]), bottomLeft: corner([0, height]) };
+}
 const bearingOfImageUp = (t) => { // compass bearing of the image's "up" direction
   const [east, north] = [-t.ai, t.ar]; // a * (0, 1)
   return ((Math.atan2(east, north) * 180 / Math.PI) % 360 + 360) % 360;
@@ -345,34 +345,12 @@ function derive(config, { privateRoot = PRIVATE, log = console.log } = {}) {
   });
 
   // 3. Package.
-  const accuracy = config.footprint.estimatedAccuracyMeters;
-  const packageFloors = derivedFloors.map(({ floor, transform, diagnostics }) => {
-    const pixelToLatLng = (px) => toLatLng(apply(transform, flip(px)));
-    const isAnchor = floor.id === anchor.id;
-    const placement = isAnchor
-      ? `this floor's exterior outline fitted to the footprint (mean ${anchorFit.meanPlanToFootprintMeters} m, 90 % within ` +
-        `${anchorFit.p90PlanToFootprintMeters} m)`
-      : `this floor fitted to ${anchor.id} through ${featureNames.length} shared shafts and stairwells (residual ` +
-        `${diagnostics.sharedFeatureRmsPx} px RMS), and ${anchor.id} fitted to the footprint`;
-    const points = [
-      ...featureNames.map((name) => ({ id: `${floor.id}-${name}`, px: floor.features[name].centre, what: `centre of ${name}` })),
-      ...Object.entries(outlineCorners(floor.outline)).map(([name, px]) => ({ id: `${floor.id}-${name}`, px, what: `exterior ${name}` })),
-    ];
+  const packageFloors = derivedFloors.map(({ floor, transform }) => {
     return {
       id: floor.id, ordinal: floor.ordinal, label: floor.label,
       plan: {
         asset: floor.asset, widthPx: floor.image.width, heightPx: floor.image.height,
-        calibration: {
-          status: 'preliminary',
-          referencePoints: points.map(({ id, px, what }) => ({
-            id, px: [round(px[0], 1), round(px[1], 1)], ...pixelToLatLng(px), source: 'derived', accuracyMeters: accuracy,
-            note: `Calculated, not measured: ${what}, placed by ${isAnchor ? 'the footprint fit' : 'the shared-feature chain'}.`,
-          })),
-          note: `Preliminary, derived by scripts/derive-plan-calibration.cjs without field measurements: ${placement}. Footprint: ` +
-            `${config.footprint.source}. Estimated accuracy about ${accuracy} m (the footprint's own accuracy, unverified). ` +
-            `${diagnostics.metersPerPixel} m/px, image up = ${diagnostics.imageUpBearingDegrees}° bearing. Reference points ` +
-            'are calculated from the transform; their residuals are not evidence of accuracy. No tape-measured check distances.',
-        },
+        placement: geographicPlacement(transform, frame, floor.image.width, floor.image.height),
       },
     };
   });
@@ -385,7 +363,8 @@ function derive(config, { privateRoot = PRIVATE, log = console.log } = {}) {
   });
   const generatedIds = new Set(entranceNodes.map((node) => node.id));
   const target = path.join(privateRoot, 'packages', `${config.buildingId}.json`);
-  const existing = fs.existsSync(target) ? JSON.parse(fs.readFileSync(target, 'utf8')) : undefined;
+  const existingData = fs.existsSync(target) ? JSON.parse(fs.readFileSync(target, 'utf8')) : undefined;
+  const existing = existingData ? loadIndoor('package-format').decodeIndoorPackage(existingData) : undefined;
   const pkg = {
     schemaVersion: 1,
     buildingId: config.buildingId,
@@ -397,6 +376,7 @@ function derive(config, { privateRoot = PRIVATE, log = console.log } = {}) {
     nodes: [...entranceNodes.map((node) => ({ ...existing?.nodes?.find((entry) => entry.id === node.id), ...node })), ...(existing?.nodes ?? []).filter((node) => !generatedIds.has(node.id))],
     edges: existing?.edges ?? [],
     rooms: existing?.rooms ?? [],
+    ...(existing?.pressureProfile ? { pressureProfile: existing.pressureProfile } : {}),
     ...(existing?.mapping ? { mapping: existing.mapping } : {}),
     entrances: config.entrances.map((entrance) => ({
       id: entrance.id, outdoorEntranceName: entrance.outdoorEntranceName, node: entrance.node,
@@ -436,12 +416,14 @@ if (require.main === module) {
   if (args.includes('--dry-run')) { console.log('Dry run: nothing written.'); process.exit(validation.status === 'invalid' ? 1 : 0); }
   if (validation.status === 'invalid') { console.error('Not written: the package is invalid.'); process.exit(1); }
   fs.mkdirSync(path.dirname(result.target), { recursive: true });
-  fs.writeFileSync(result.target, `${JSON.stringify(result.pkg, null, 2)}\n`);
+  const existing = fs.existsSync(result.target) ? JSON.parse(fs.readFileSync(result.target, 'utf8')) : undefined;
+  const stored = existing?.connections ? loadIndoor('package-format').encodeIndoorPackage(result.pkg) : result.pkg;
+  fs.writeFileSync(result.target, existing?.connections ? formatIndoorPackage(stored) : `${JSON.stringify(stored, null, 2)}\n`);
   const sync = syncPrivateData(PRIVATE);
   console.log(`Wrote ${path.relative(process.cwd(), result.target)}; private index: ${sync.packages.length} package(s), ${sync.plans.length} plan(s).`);
 }
 
 module.exports = {
-  derive, decodePng, exteriorOutline, featureRegion, featurePoints, fitSimilarity, fitOutlineToFootprint, distinctFits, apply, compose, flip,
+  derive, decodePng, exteriorOutline, featureRegion, featurePoints, fitSimilarity, fitOutlineToFootprint, distinctFits, apply, compose, flip, geographicPlacement,
   scaleOf,
 };

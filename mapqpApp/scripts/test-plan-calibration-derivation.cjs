@@ -2,8 +2,9 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const {
-  apply, compose, exteriorOutline, featureRegion, fitOutlineToFootprint, fitSimilarity, flip, scaleOf,
+  apply, compose, exteriorOutline, featureRegion, fitOutlineToFootprint, fitSimilarity, flip, scaleOf, geographicPlacement,
 } = require('./derive-plan-calibration.cjs');
+const { toLocal } = require('./load-indoor-modules.cjs').loadIndoor('plan-alignment');
 
 const near = (actual, expected, tolerance, label) =>
   assert.ok(Math.abs(actual - expected) <= tolerance, `${label}: ${actual} vs ${expected}`);
@@ -31,6 +32,18 @@ function syntheticImage(width, height, rectangles) {
 const BLACK = [0, 0, 0];
 const WHITE = [255, 255, 255];
 const GREY = [216, 216, 216];
+
+test('geographic placement stores each image corner at its fitted position', () => {
+  const transform = similarity(0.065, 171.5, 12.3, -4.5);
+  const frame = { lat0: 42.273, lng0: -71.808 };
+  const corners = geographicPlacement(transform, frame, 1000, 500);
+  for (const [name, pixel] of Object.entries({ topLeft: [0, 0], topRight: [1000, 0], bottomLeft: [0, 500] })) {
+    const expected = apply(transform, flip(pixel));
+    const actual = toLocal(frame, corners[name]);
+    near(actual.x, expected[0], 1e-8, `${name} east`);
+    near(actual.y, expected[1], 1e-8, `${name} north`);
+  }
+});
 
 test('a similarity fit recovers a known transform exactly, and composition chains transforms', () => {
   const truth = similarity(0.065, 171.5, 12.3, -4.5);

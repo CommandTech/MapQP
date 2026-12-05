@@ -169,6 +169,6 @@ if (require.main === module) {
   const [trace, pkg, truth] = process.argv.slice(2);
   if (!trace) throw Error('Usage: node scripts/analyze-indoor-field-trace.cjs <trace.json> [local-package.json] [measured-checkpoints.json]');
   const read = file => file && JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
-  console.log(analyze(read(trace), { pkg: read(pkg), truth: read(truth) }));
+  console.log(analyze(read(trace), { pkg: pkg ? require('./load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(read(pkg)) : undefined, truth: read(truth) }));
 }
 module.exports = { analyze };

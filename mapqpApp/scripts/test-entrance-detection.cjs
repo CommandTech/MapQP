@@ -259,7 +259,7 @@ test('trace recording keeps readings, accuracy, movement, detector states and re
 test('private Unity Hall: every entrance has a doorway gate facing into the building', {
   skip: !fs.existsSync(path.join(__dirname, '../private/packages/unity-hall.json')),
 }, () => {
-  const unity = JSON.parse(fs.readFileSync(path.join(__dirname, '../private/packages/unity-hall.json'), 'utf8'));
+  const unity = require('./load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(path.join(__dirname, '../private/packages/unity-hall.json'), 'utf8')));
   const gates = doorwayGates(unity);
   assert.equal(gates.length, unity.entrances.length);
   for (const entry of gates) assert.ok(entry.inward, entry.name);

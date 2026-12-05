@@ -38,8 +38,8 @@ const path = require('node:path');
 const { loadIndoor } = require('./load-indoor-modules.cjs');
 const privatePackage = path.join(__dirname, '../private/packages/unity-hall.json');
 const skip = !fs.existsSync(privatePackage);
-const loadPackage = () => JSON.parse(fs.readFileSync(privatePackage, 'utf8'));
-const { distanceMeters, toLocal, fitPlanAlignment } = skip ? {} : loadIndoor('plan-alignment');
+const loadPackage = () => require('./load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(privatePackage, 'utf8')));
+const { distanceMeters, toLocal, getPlanAlignment } = skip ? {} : loadIndoor('plan-alignment');
 const CHECKED_FLOORS = ['floor-1', 'floor-2', 'floor-3', 'floor-4', 'floor-5'];
 
 function floorGraph(pkg, floor) {
@@ -95,7 +95,7 @@ test('All floors: hallway dead ends stop outside stair and elevator drawings', {
   for (const { from, to } of pkg.edges) for (const id of [from, to]) degree.set(id, (degree.get(id) ?? 0) + 1);
   const inside = [];
   for (const floor of pkg.floors.filter(({ id }) => CHECKED_FLOORS.includes(id))) {
-    const alignment = fitPlanAlignment(floor.plan, floor.plan.calibration.referencePoints);
+    const alignment = getPlanAlignment(floor.plan);
     const image = decodePng(path.join(__dirname, '../private/floor-plans', `${floor.plan.asset}.png`));
     for (const node of pkg.nodes.filter((entry) => entry.floor === floor.id && entry.kind === 'hallway' && degree.get(entry.id) === 1)) {
       const [x, y] = alignment.latLngToPixel(node).map(Math.round);
@@ -204,7 +204,7 @@ test('Floor 5: routes between rooms outside the open areas never use their desti
 // A 200 x 120 px plan at 0.05 m per pixel with one main hallway. Room A0's doorway enters an open area whose shared
 // paths serve rooms A1, A2 and A3; room N1 is reached through room A1. Rooms B and C open onto the main hallway.
 const syntheticModules = loadIndoor('plan-alignment');
-function syntheticArea({ walls = [], change } = {}) {
+function syntheticArea({ walls = [], change, rooms = [] } = {}) {
   const frame = { lat0: 42.27, lng0: -71.8 };
   const at = (x, y) => syntheticModules.fromLocal(frame, { x: x * 0.05, y: -y * 0.05 });
   const pkg = {
@@ -212,7 +212,7 @@ function syntheticArea({ walls = [], change } = {}) {
     floors: [{ id: 'floor-1', ordinal: 1, label: 'Floor 1', plan: { asset: 'synthetic/floor-1', widthPx: 200, heightPx: 120,
       calibration: { status: 'preliminary', referencePoints: [[0, 0], [200, 0], [0, 120], [200, 120]].map(([x, y], i) =>
         ({ id: `p${i}`, px: [x, y], ...at(x, y), source: 'derived', accuracyMeters: 1 })) } } }],
-    nodes: [], edges: [], rooms: [], entrances: [],
+    nodes: [], edges: [], rooms, entrances: [],
   };
   const floor = {
     floor: 'floor-1', register: [1, 0, 0, 0], spines: { main: [[10, 100], [100, 100], [190, 100]] },
@@ -230,11 +230,11 @@ N1 8 15
     interior: [['N1', { from: 'A1', via: [[20, 25]], threshold: [8, 25] }]],
     stops: [],
   };
-  const definition = { building: 'synthetic-area', legacyRef: 'synthetic', revision: 'synthetic-1', connectors: {}, floors: [floor] };
+  const definition = { building: 'synthetic-area', revision: 'synthetic-1', connectors: {}, floors: [floor] };
   change?.(floor);
   const image = { width: 200, height: 120, rgba: (x, y) => walls.some(([x0, y0, x1, y1]) => x >= x0 && x <= x1 && y >= y0 && y <= y1)
     ? [0, 0, 0, 255] : [255, 255, 255, 255] };
-  return generate(pkg, definition, { rooms: [] }, '/synthetic', { loadImage: () => image });
+  return generate(pkg, definition, '/synthetic', { loadImage: () => image });
 }
 const idOf = (pkg, number) => pkg.rooms.find((entry) => entry.number === number).id;
 const syntheticRoute = (pkg, from, to, options = {}) => loadIndoor('indoor-routing').routeIndoors(pkg, {
@@ -242,6 +242,18 @@ const syntheticRoute = (pkg, from, to, options = {}) => loadIndoor('indoor-routi
   destination: { kind: 'room', buildingId: pkg.buildingId, roomId: idOf(pkg, to) },
   options: { mode: 'shortest-time', allowUnverified: true, elevatorWaitSeconds: 30, ...options } });
 const visits = (route) => route.legs.flatMap((leg) => leg.traversals).flatMap((step) => [step.from.id, step.to.id]);
+
+test('regeneration preserves package room names and unmapped rooms without a separate catalog', () => {
+  const rooms = [
+    { id: 'floor-1-room-b', number: 'B', name: 'Named Room', floor: 'floor-1', doors: [] },
+    { id: 'floor-1-room-z', number: 'Z', name: 'Unmapped Room', floor: 'floor-1', doors: [],
+      unmappedReason: 'No distinct doorway identified.' },
+  ];
+  const { result } = syntheticArea({ rooms });
+  assert.equal(result.rooms.find((room) => room.number === 'B').name, 'Named Room');
+  assert.deepEqual(result.rooms.find((room) => room.number === 'Z'), rooms[1]);
+  assert.ok(result.rooms.every((room) => !('nameEvidence' in room) && !('geometryEvidence' in room)));
+});
 
 test('shared area paths are single destination-only edges serving every room reached through the area', () => {
   const { result, report } = syntheticArea();
@@ -354,9 +366,9 @@ M 40 60
     openings: { L: [{ at: [100, 28], spine: 'south' }, { at: [150, 92], spine: 'main' }], M: [{ at: [40, 28], spine: 'south' }] },
     stops: [],
   };
-  const definition = { building: 'synthetic-openings', legacyRef: 'synthetic', revision: 'synthetic-1', connectors: {}, floors: [floor] };
+  const definition = { building: 'synthetic-openings', revision: 'synthetic-1', connectors: {}, floors: [floor] };
   const image = { width: 200, height: 120, rgba: () => [255, 255, 255, 255] };
-  return generate(pkg, definition, { rooms: [] }, '/synthetic', { loadImage: () => image }).result;
+  return generate(pkg, definition, '/synthetic', { loadImage: () => image }).result;
 }
 
 test('openings add doorways with stable IDs, each linked once to a hallway, alongside existing and reached-through doorways', () => {

@@ -115,7 +115,7 @@ function journeySummary(runs) {
 function unityHall() {
   const file = path.join(APP, 'private/packages/unity-hall.json');
   if (!fs.existsSync(file)) return undefined;
-  const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const pkg = require('../load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(file, 'utf8')));
   const outdoor = JSON.parse(fs.readFileSync(path.join(APP, 'src/data/wpi-buildings.json'), 'utf8'));
   const entranceNode = pkg.nodes.find(node => node.id === pkg.entrances[0].node);
   const frame = { lat0: entranceNode.lat, lng0: entranceNode.lng };

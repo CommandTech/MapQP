@@ -1,6 +1,6 @@
 import type { BuildingPackage } from "./building-types";
 import type { ConfirmedIndoorOrigin } from "./indoor-routing";
-import { fitPlanAlignment, toLocal } from "./plan-alignment";
+import { getPlanAlignment, toLocal } from "./plan-alignment";
 
 // A floor plan is an approximate footprint, and GPS cannot determine floor. Candidates must be confirmed by floor
 // when more than one mapped level matches; this is an estimated corridor position, not a verified indoor fix.
@@ -12,7 +12,7 @@ export function indoorStartCandidates(pkg: BuildingPackage, fix: { latitude: num
   const result: ConfirmedIndoorOrigin[] = [];
   for (const floor of pkg.floors) {
     const plan = floor.plan;
-    const alignment = plan && fitPlanAlignment(plan, plan.calibration?.referencePoints ?? [], false);
+    const alignment = plan && getPlanAlignment(plan, false);
     if (!plan || !alignment) continue;
     const [x, y] = alignment.latLngToPixel(point);
     const margin = 2 / alignment.metersPerPixel;

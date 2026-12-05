@@ -24,7 +24,7 @@ function walk(dir) {
 const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 
 // What identifies private data: plan file hashes, and distinctive strings from private packages (building and node
-// identifiers and reference point coordinates).
+// identifiers and plan placement coordinates).
 function privateFingerprints(privateRoot) {
   const images = [...walk(path.join(privateRoot, 'floor-plans')), ...walk(path.join(privateRoot, 'mapping'))
     .filter((file) => /\.(png|jpe?g|webp)$/i.test(file))];
@@ -38,12 +38,16 @@ function privateFingerprints(privateRoot) {
     try {
       const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (typeof pkg.buildingId === 'string') strings.add(`"${pkg.buildingId}"`);
-      for (const node of Array.isArray(pkg.nodes) ? pkg.nodes : []) if (typeof node.id === 'string' && node.id.length >= 4) strings.add(`"${node.id}"`);
+      for (const node of Array.isArray(pkg.nodes) ? pkg.nodes : []) {
+        const id = Array.isArray(node) ? node[0] : node.id;
+        if (typeof id === 'string' && id.length >= 4) strings.add(`"${id}"`);
+      }
       for (const room of Array.isArray(pkg.rooms) ? pkg.rooms : []) {
         if (typeof room.id === 'string' && room.id.length >= 4) strings.add(`"${room.id}"`);
       }
       for (const floor of Array.isArray(pkg.floors) ? pkg.floors : []) {
         for (const point of floor?.plan?.calibration?.referencePoints ?? []) if (Number.isFinite(point.lat)) strings.add(String(point.lat));
+        for (const point of Object.values(floor?.plan?.placement ?? {})) if (Number.isFinite(point?.lat)) strings.add(String(point.lat));
       }
     } catch { /* an unreadable package has no fingerprint; the hash and marker checks still apply */ }
   }

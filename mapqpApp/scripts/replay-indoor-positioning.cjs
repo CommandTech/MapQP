@@ -30,7 +30,7 @@ if (require.main === module) {
   if (!packagePath || !tracePath) throw Error('Usage: node scripts/replay-indoor-positioning.cjs <package.json> <trace.json>');
   const read = (filename) => JSON.parse(fs.readFileSync(filename, 'utf8'));
   const trace = read(tracePath);
-  const result = replayPositioning(read(packagePath), trace);
+  const result = replayPositioning(require('./load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(read(packagePath)), trace);
   console.log(`Replayed ${result.length} events. Final state: ${result.at(-1)?.status ?? 'empty'}.`);
 }
 

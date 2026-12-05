@@ -9,7 +9,7 @@ import {
   type Access, type Accessibility, type BuildingPackage, type CalibrationStatus, type EntranceAlignment, type Floor, type IndoorEdge,
   type IndoorNode, type OutdoorBuilding, type ReferencePoint,
 } from "./building-types";
-import { ALIGNMENT_LIMITS, checkDistances, distanceMeters, fitPlanAlignment, type PlanAlignment } from "./plan-alignment";
+import { ALIGNMENT_LIMITS, checkDistances, distanceMeters, fitPlanAlignment, getPlanAlignment, type PlanAlignment } from "./plan-alignment";
 
 export const VALIDATION_LIMITS = {
   maxDistanceFromBuildingMeters: 250,
@@ -397,24 +397,55 @@ function calibratePlan(
   const plan = floor.plan as unknown;
   const failed = (status: FloorCalibrationReport["status"]) => ({ report: { floor: floor.id, status, valid: false } });
   if (!isObject(plan) || !isText(plan.asset) || !ASSET.test(plan.asset) || !Number.isInteger(plan.widthPx) ||
-    !Number.isInteger(plan.heightPx) || (plan.widthPx as number) <= 0 || (plan.heightPx as number) <= 0 ||
-    !isObject(plan.calibration)) {
-    error(path, "A plan needs an asset key, positive integer pixel dimensions and a calibration.");
+    !Number.isInteger(plan.heightPx) || (plan.widthPx as number) <= 0 || (plan.heightPx as number) <= 0) {
+    error(path, "A plan needs an asset key and positive integer pixel dimensions.");
     return failed("none");
   }
-  const calibration = plan.calibration;
-  const status = calibration.status;
+  if (plan.calibration !== undefined && !isObject(plan.calibration)) {
+    error(`${path}.calibration`, "Calibration must be an object.");
+    return failed("none");
+  }
+  const calibration = isObject(plan.calibration) ? plan.calibration : undefined;
+  if (!calibration && plan.placement === undefined) {
+    error(path, "A plan needs a geographic placement or calibration.");
+    return failed("none");
+  }
+  const status = calibration?.status ?? (plan.placement !== undefined && !calibration ? "preliminary" : undefined);
   if (status !== "preliminary" && status !== "field-verified") {
     error(`${path}.calibration.status`, "Must be preliminary or field-verified.");
     return failed("none");
   }
+  if (plan.placement !== undefined) {
+    const placement = plan.placement;
+    if (!isObject(placement) || ![placement.topLeft, placement.topRight, placement.bottomLeft]
+      .every((corner) => isObject(corner) && isLatLng(corner))) {
+      error(`${path}.placement`, "A placement needs topLeft, topRight and bottomLeft latitude/longitude corners.");
+      return failed(status);
+    }
+    const alignment = getPlanAlignment(plan as unknown as NonNullable<Floor["plan"]>, false);
+    if (!alignment || alignment.metersPerPixel < ALIGNMENT_LIMITS.minMetersPerPixel ||
+        alignment.metersPerPixel > ALIGNMENT_LIMITS.maxMetersPerPixel) {
+      error(`${path}.placement`, "Corners must describe an unmirrored floor plan with a plausible, uniform scale.");
+      return failed(status);
+    }
+    // Geographic corners preserve placement, not the on-site evidence needed to verify a calibration.
+    if (status === "field-verified") {
+      error(`${path}.calibration.status`, "Field-verified calibration requires measured reference points and independent checks.");
+      return failed(status);
+    }
+    warn(`${path}.calibration.status`, "Preliminary placement; for development and visual review only.");
+    return { alignment, report: { floor: floor.id, status, valid: true,
+      metersPerPixel: alignment.metersPerPixel, rotationDegrees: alignment.rotationDegrees } };
+  }
+  if (!calibration) return failed("none");
   const points: ReferencePoint[] = [];
   const ids = new Set<string>();
   (Array.isArray(calibration.referencePoints) ? calibration.referencePoints : []).forEach((raw: unknown, i: number) => {
     const pointPath = `${path}.calibration.referencePoints[${i}]`;
-    if (!isObject(raw) || !isId(raw.id) || !isPixel(raw.px) || !isLatLng(raw) || !SOURCES.includes(raw.source as string) ||
-      !isNumber(raw.accuracyMeters) || raw.accuracyMeters <= 0) {
-      error(pointPath, "A reference point needs an id, px [x, y], lat/lng, a source and accuracyMeters > 0.");
+    if (!isObject(raw) || !isId(raw.id) || !isPixel(raw.px) || !isLatLng(raw) ||
+      (raw.source !== undefined && !SOURCES.includes(raw.source as string)) ||
+      (raw.accuracyMeters !== undefined && (!isNumber(raw.accuracyMeters) || raw.accuracyMeters <= 0))) {
+      error(pointPath, "A reference point needs an id, px [x, y], lat/lng, and, when supplied, a valid source and accuracyMeters > 0.");
       return;
     }
     if (ids.has(raw.id)) error(`${pointPath}.id`, `Duplicate reference point "${raw.id}".`);
@@ -469,7 +500,8 @@ function calibratePlan(
     }
   }
   if (status === "field-verified") {
-    const weak = points.filter((point) => point.source === "satellite" || point.source === "gps" || point.source === "derived" ||
+    const weak = points.filter((point) => !point.source || point.source === "satellite" || point.source === "gps" ||
+      point.source === "derived" || point.accuracyMeters === undefined ||
       point.accuracyMeters > VALIDATION_LIMITS.fieldVerifiedMaxPointAccuracyMeters);
     if (weak.length) {
       fail(".status", `Field-verified calibration needs on-site reference points accurate to ` +

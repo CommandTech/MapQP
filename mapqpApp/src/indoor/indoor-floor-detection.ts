@@ -69,6 +69,14 @@ export function validPressureProfile(profile: PressureProfile, pkg: {
     (i === 0 || profile.floors[i].relativePressureHpa > profile.floors[i - 1].relativePressureHpa));
 }
 
+// Embedded profiles travel with the building package. The separate list remains a fallback for older packages.
+export function pressureProfileForPackage(pkg: {
+  buildingId: string; revision: string; floors: { id: string; ordinal: number }[]; pressureProfile?: PressureProfile;
+}, legacyProfiles: readonly PressureProfile[] = []): PressureProfile | undefined {
+  return [pkg.pressureProfile, ...legacyProfiles].find((profile): profile is PressureProfile =>
+    !!profile && validPressureProfile(profile, pkg));
+}
+
 export function initialFloorState(): FloorState {
   return { status: "waiting", reason: "confirm a floor", samples: [], candidates: [], context: "ordinary", lastEventAt: -1,
     gaps: [], stats: { baselines: 0, movements: 0, suggestions: 0, rejected: 0 } };

@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 const { loadIndoor } = require('./load-indoor-modules.cjs');
 const { replayFloorTrace } = require('./replay-indoor-floor-detection.cjs');
-const { FLOOR_DETECTION, initialFloorState, updateFloorDetection, floorTraceEntry, validPressureProfile } =
+const { FLOOR_DETECTION, initialFloorState, updateFloorDetection, floorTraceEntry, validPressureProfile, pressureProfileForPackage } =
   loadIndoor('indoor-floor-detection');
 
 const profile = {
@@ -14,6 +14,30 @@ const profile = {
   floors: [0, .52, .95, 1.45, 2.11].map((relativePressureHpa, i) => ({floorId: String(i + 1), relativePressureHpa})),
 };
 const pkg = {buildingId:'synthetic',revision:'demo',floors:profile.floors.map((f,i)=>({id:f.floorId,ordinal:i+1}))};
+test('embedded pressure profiles work without a separate profile and reject incompatible revisions', () => {
+  const embedded = { ...profile, profileRevision: 'embedded' };
+  assert.equal(pressureProfileForPackage({ ...pkg, pressureProfile: embedded }), embedded);
+  assert.equal(pressureProfileForPackage({ ...pkg, pressureProfile: embedded }, [profile]), embedded);
+  assert.equal(pressureProfileForPackage({ ...pkg, pressureProfile: { ...embedded, mappingRevision: 'old' } }, [profile]), profile);
+  assert.equal(pressureProfileForPackage({ ...pkg, revision: 'new', pressureProfile: embedded }), undefined);
+});
+test('Unity package carries the measured floor offsets used for pressure detection', () => {
+  const packageFile = path.join(__dirname, '../private/packages/unity-hall.json');
+  const profileFile = path.join(__dirname, '../private/pressure-profiles/unity-hall.json');
+  if (!fs.existsSync(packageFile) || !fs.existsSync(profileFile)) return;
+  const stored = JSON.parse(fs.readFileSync(packageFile, 'utf8'));
+  const building = loadIndoor('package-format').decodeIndoorPackage(stored);
+  const measured = JSON.parse(fs.readFileSync(profileFile, 'utf8'));
+  const embedded = building.pressureProfile;
+  assert.ok(validPressureProfile(embedded, building));
+  for (const key of ['format', 'buildingId', 'mappingRevision', 'profileRevision', 'floors']) {
+    assert.deepEqual(embedded[key], measured[key]);
+  }
+  const { estimateFloorFromPressure } = loadIndoor('pressure-floor-reference');
+  const reference = { buildingId: building.buildingId, revision: building.revision, floorId: 'floor-1', pressure: 1000, at: 0 };
+  const floor5Pressure = 1000 * Math.exp(-embedded.floors[4].relativePressureHpa / 1000);
+  assert.equal(estimateFloorFromPressure(embedded, reference, floor5Pressure, 1000), 'floor-5');
+});
 const height = floor => profile.floors.find(entry => entry.floorId === floor).relativePressureHpa;
 function simulate(start, {base = 978, spacing = [230, 280, 350]} = {}) {
   let state = initialFloorState();

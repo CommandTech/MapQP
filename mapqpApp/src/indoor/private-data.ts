@@ -5,7 +5,7 @@
 // checked by scripts/check-private-data-export.cjs. The __DEV__ guard here is an extra layer.
 import wpiBuildings from "../data/wpi-buildings.json";
 import type { BuildingPackage, Floor, OutdoorBuilding } from "./building-types";
-import { fitPlanAlignment, type PlanAlignment } from "./plan-alignment";
+import { getPlanAlignment, type PlanAlignment } from "./plan-alignment";
 import { validateBuildingPackage, type BuildingValidation } from "./validate-building";
 
 type PrivateData = {
@@ -56,11 +56,11 @@ export type FloorOverlayInput =
 export function floorOverlayInput(pkg: BuildingPackage, floor: Floor): FloorOverlayInput {
   const plan = floor.plan;
   if (!plan) return { placed: false, reason: "This floor has no floor plan in the package." };
-  const alignment = fitPlanAlignment(plan, plan.calibration?.referencePoints ?? []);
-  if (!alignment) return { placed: false, reason: "Not calibrated: at least two reference points are needed to place the plan (three to check it)." };
+  const alignment = getPlanAlignment(plan);
+  if (!alignment) return { placed: false, reason: "Not calibrated: the floor plan has no valid geographic placement." };
   const outdoor = outdoorBuildings.find((building) => building.name === pkg.outdoorBuildingName);
   const points: OverlayPoint[] = [
-    ...plan.calibration.referencePoints.map((point): OverlayPoint => {
+    ...(plan.calibration?.referencePoints ?? []).map((point): OverlayPoint => {
       const fitted = alignment.pixelToLatLng(point.px);
       const residual = alignment.residuals.find((entry) => entry.id === point.id);
       return { lat: point.lat, lng: point.lng, fittedLat: fitted.lat, fittedLng: fitted.lng, kind: "reference",

@@ -20,7 +20,7 @@ test('recorded field trace: sensor sessions survive routine confirmations withou
   { skip: !available && 'private Unity Hall recording is not present' }, () => {
     const bytes = fs.readFileSync(files.trace);
     assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), SHA256);
-    const pkg = JSON.parse(fs.readFileSync(files.pkg, 'utf8'));
+    const pkg = require('./load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(files.pkg, 'utf8')));
     assert.equal(pkg.revision, 'phase-3-preliminary-5');
     const result = compareSensorContinuity(JSON.parse(bytes), pkg, JSON.parse(fs.readFileSync(files.profile, 'utf8')));
     assert.deepEqual(result.lifecycle.before, { indoorMotionSessions: 10, routineRestarts: 8 });

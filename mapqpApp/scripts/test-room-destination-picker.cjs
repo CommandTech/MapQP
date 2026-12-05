@@ -26,7 +26,7 @@ function caption(root) {
 }
 
 async function picker({
-  accessibilityControls = false, platform = 'ios', active = '', privateData = true, screenReaderEnabled = false, routeRooms = false, recentData = ['unity'],
+  accessibilityControls = false, platform = 'ios', active = '', valueLabel = '', privateData = true, screenReaderEnabled = false, routeRooms = false, recentData = ['unity'],
 } = {}) {
   const slots = [];
   const effects = [];
@@ -143,7 +143,7 @@ async function picker({
 
   function render() {
     cursor = 0;
-    tree = exports.default({ buildings, value, accessibilityControls, placeholder: 'Destination', ...callbacks });
+    tree = exports.default({ buildings, value, valueLabel, accessibilityControls, placeholder: 'Destination', ...callbacks });
     for (const node of nodes(tree, (item) => !!item.props?.ref)) {
       node.props.ref.current = { label: node.props.accessibilityLabel,
         scrollTo() {}, focus() {}, isFocused: () => true };
@@ -184,6 +184,10 @@ async function picker({
     get value() { return value; },
     get cancelCount() { return cancelCount; },
     hasText(text) { return nodes(tree, (node) => node.type === 'Text' && caption(node).includes(text)).length > 0; },
+    visualOrder() {
+      return nodes(tree, (node) => node.type === 'Text' || node.type === 'TextInput')
+        .map((node) => node.type === 'TextInput' ? '<search input>' : caption(node));
+    },
     roomLabels() { return nodes(tree, (node) => node.type === 'Pressable').map(({ props }) => props.accessibilityLabel); },
     type(query) {
       input().props.onFocus?.();
@@ -268,6 +272,13 @@ for (const accessibilityControls of [false, true]) {
     const app = await picker({ accessibilityControls, active: 'gym', platform: 'android' });
     assert.equal(app.hasText('Search rooms'), false);
     assert.equal(app.value, 'gym');
+    assert.equal(app.cancelCount, 0);
+  });
+
+  test(`${mode} hides the room search button while an indoor destination is selected`, async () => {
+    const app = await picker({ accessibilityControls, valueLabel: 'Unity Hall Room 232', platform: 'android' });
+    assert.equal(app.hasText('Search rooms'), false);
+    assert.equal(app.hasText('Search destinations'), false);
     assert.equal(app.cancelCount, 0);
   });
 
@@ -387,4 +398,27 @@ test('stored room recents restore and clear alongside legacy building recents', 
   app.render();
   assert.equal(app.hasText('Recent Searches'), false);
   assert.ok(app.writes.some(([key, value]) => key === 'wpi_map_recent_searches' && value === null));
+});
+
+test('saved locations appear above search while recent searches are hidden and return when closed', async () => {
+  const app = await picker({ recentData: ['gym'] });
+  app.type('');
+  assert.ok(app.hasText('Recent Searches'));
+  app.byCaption('Gym');
+
+  app.byLabel('Saved Locations').props.onPress();
+  app.render();
+  assert.equal(app.hasText('Recent Searches'), false);
+  app.byCaption('Unity Hall');
+  const order = app.visualOrder();
+  const savedIndex = order.indexOf('Saved Locations');
+  const savedBuildingIndex = order.indexOf('Unity Hall', savedIndex);
+  const inputIndex = order.indexOf('<search input>');
+  assert.ok(savedIndex >= 0 && savedIndex < inputIndex, `Saved locations must precede the search input: ${order}`);
+  assert.ok(savedBuildingIndex > savedIndex && savedBuildingIndex < inputIndex, `Saved destinations must precede the search input: ${order}`);
+
+  app.byLabel('Saved Locations').props.onPress();
+  app.render();
+  assert.ok(app.hasText('Recent Searches'));
+  app.byCaption('Gym');
 });

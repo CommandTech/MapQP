@@ -242,7 +242,7 @@ test('stairs or elevator suspension discards counts and resumes only at the manu
 const privatePackage = path.join(__dirname, '../private/packages/unity-hall.json');
 test('private entrance anchors use the current package and keep preliminary edges behind the accepted preview policy',
   { skip: !fs.existsSync(privatePackage) }, () => {
-    const pkg = JSON.parse(fs.readFileSync(privatePackage, 'utf8'));
+    const pkg = require('./load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(privatePackage, 'utf8')));
     assert.equal(pkg.revision, 'phase-3-preliminary-5');
     const entrance = pkg.nodes.find(entry => entry.kind === 'entrance' && entry.floor === 'floor-2');
     const t = tracker(pkg, { ...policy, allowUnverified: true });

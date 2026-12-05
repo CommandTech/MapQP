@@ -1194,7 +1194,7 @@ test('outdoor-only navigation: no detection, no listeners and no prompts', async
 test('private Unity Hall: entrance selection follows the whole journey and North Boyton serves only 141-143', {
   skip: !fs.existsSync(path.join(__dirname, '../private/packages/unity-hall.json')),
 }, async () => {
-  const unity = JSON.parse(fs.readFileSync(path.join(__dirname, '../private/packages/unity-hall.json'), 'utf8'));
+  const unity = require('./load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(path.join(__dirname, '../private/packages/unity-hall.json'), 'utf8')));
   const { routeIndoors } = loadIndoor('indoor-routing');
   const buildingsData = require('../src/data/wpi-buildings.json');
   const outdoor = buildingsData.find((building) => building.name === unity.outdoorBuildingName).entrances

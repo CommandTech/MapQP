@@ -208,7 +208,7 @@ test('both map modes can hand off indoor room IDs while active outdoor routes an
 
 const pkgPath=path.join(__dirname,'../private/packages/unity-hall.json');
 test('Unity Hall manual recovery uses the same policy and keeps a cross-floor destination', {skip:!fs.existsSync(pkgPath)}, () => {
-  const pkg=JSON.parse(fs.readFileSync(pkgPath,'utf8'));
+  const pkg=require('./load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(pkgPath,'utf8')));
   const location=(number)=>room(pkg.rooms.find(r=>r.number===number).id,pkg.buildingId);
   const destination=location('441');
   const options={mode:'avoid-stairs',allowUnverified:true,elevatorWaitSeconds:30};
@@ -233,7 +233,7 @@ test('Unity Hall manual recovery uses the same policy and keeps a cross-floor de
 });
 
 test('Unity Hall route text groups the hallway jog and follows the corrected Floor 2 junctions', {skip:!fs.existsSync(pkgPath)}, () => {
-  const pkg=JSON.parse(fs.readFileSync(pkgPath,'utf8'));
+  const pkg=require('./load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(pkgPath,'utf8')));
   const location=(number)=>room(pkg.rooms.find(r=>r.number===number).id,pkg.buildingId);
   for(const destination of ['235A','288','441']){
     const r=routeIndoors(pkg,{origin:location('235'),destination:location(destination),

@@ -364,7 +364,7 @@ if (require.main === module) {
   }
   const bytes = fs.readFileSync(tracePath);
   const read = filename => JSON.parse(fs.readFileSync(filename, 'utf8'));
-  const result = compareSensorContinuity(JSON.parse(bytes), read(packagePath), profilePath ? read(profilePath) : undefined);
+  const result = compareSensorContinuity(JSON.parse(bytes), require('./load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(read(packagePath)), profilePath ? read(profilePath) : undefined);
   const { before, ...variants } = result.position;
   const position = { before };
   for (const [name, value] of Object.entries(variants)) { const { timeline, ...rest } = value; position[name] = rest; }

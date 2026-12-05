@@ -21,6 +21,15 @@ test('inside fix yields a corridor origin on each plausible floor', () => {
   assert.deepEqual(candidates.map(candidate => candidate.floorId), ['1', '2']);
   assert.ok(candidates.every(candidate => candidate.kind === 'edge' && Math.abs(candidate.offsetMeters - 6) < 0.01));
 });
+test('geographic placement supports indoor starts without pixel reference points', () => {
+  const placement = { topLeft: point(0, 20), topRight: point(20, 20), bottomLeft: point(0, 0) };
+  const placed = { ...plan, placement, calibration: { status: 'preliminary' } };
+  const building = { ...pkg, floors: pkg.floors.map(floor => ({ ...floor, plan: placed })) };
+  const candidates = indoorStartCandidates(building, fix(10, 10), 1000);
+  assert.deepEqual(candidates.map(candidate => candidate.floorId), ['1', '2']);
+  assert.ok(candidates.every(candidate => Math.abs(candidate.offsetMeters - 6) < 0.01));
+  assert.equal(indoorStartCandidates(building, fix(21, 10), 1000).length, 0);
+});
 test('outside, stale and inaccurate fixes do not assume indoor position', () => {
   assert.equal(indoorStartCandidates(pkg, fix(21, 10), 1000).length, 0);
   assert.equal(indoorStartCandidates(pkg, fix(10, 10, 30), 1000).length, 0);

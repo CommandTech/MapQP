@@ -412,7 +412,7 @@ test('changing either endpoint, swapping, preferences, and clearing always inval
 const privatePackage = path.join(__dirname, '../private/packages/unity-hall.json');
 test('Unity Hall can recover from a confirmed unexpected landing without offering unidentified hallway midpoints',
   {skip:!fs.existsSync(privatePackage)}, () => {
-    const pkg=JSON.parse(fs.readFileSync(privatePackage,'utf8'));
+    const pkg=require('./load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(privatePackage,'utf8')));
     const {correctionLocations}=loadIndoor('indoor-correction');
     const locations=correctionLocations(pkg,id=>pkg.floors.find(floor=>floor.id===id).label);
     assert.ok(locations.every(entry=>entry.endpoint.kind!=='edge'));
@@ -430,7 +430,7 @@ test('Unity Hall can recover from a confirmed unexpected landing without offerin
 test('private Unity Hall routes cover all five floors, keep stair C unresolved, and respect scoped access', {
   skip: !fs.existsSync(privatePackage),
 }, () => {
-  const pkg = JSON.parse(fs.readFileSync(privatePackage, 'utf8'));
+  const pkg = require('./load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(privatePackage, 'utf8')));
   const outdoor = require('../src/data/wpi-buildings.json');
   const byRoom = (number) => room(pkg.rooms.find((entry) => entry.number === number).id, pkg.buildingId);
   const byEntrance = (pattern) => entrance([pkg.entrances.find((entry) => pattern.test(entry.outdoorEntranceName)).id], pkg.buildingId);
