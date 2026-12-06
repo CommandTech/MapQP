@@ -1,6 +1,7 @@
 import type { BuildingPackage, IndoorNode, LatLng } from "./building-types";
 import { possibleScopes, routePolicy, type IndoorAccessScope, type IndoorRouteOptions } from "./indoor-routing";
 import { distanceMeters, toLocal } from "./plan-alignment";
+import { fuseIndoorLocation } from "./indoor-location-fusion";
 
 // Provisional values. iOS Expo Go delivers cumulative step counts about every 2.6 s, so a batch is the interval
 // between two step callbacks. Motion history must cover that interval; it is bounded by time and by sample count.
@@ -26,7 +27,9 @@ type Policy = Pick<IndoorRouteOptions, "mode" | "allowUnverified">;
 // A weak direction prior in map bearings. It orders candidates and never selects a direction on its own.
 export type DirectionPrior = { bearing: number; errorDegrees: number; source: "outdoor-course" | "carried-heading" };
 export type PositionAnchor = { nodeId: string; directionId?: string; originRoom?: string; offsetMeters?: number;
-  uncertaintyMeters?: number; prior?: DirectionPrior };
+  uncertaintyMeters?: number; prior?: DirectionPrior;
+  // A position along a mapped edge without an observed direction. Offset is measured from the stored edge's from node.
+  edge?: { edgeIndex: number; offsetMeters: number } };
 type Arc = { id: string; from: IndoorNode; to: IndoorNode; meters: number; bearing: number; rooms?: string[] };
 export type PositionGraph = ReturnType<typeof positioningGraph>;
 export type MotionSample = {
@@ -36,6 +39,7 @@ export type MotionSample = {
   rate?: { alpha: number; beta: number; gamma: number }; verticalRate?: number;
 };
 export type PositionEvent = MotionSample |
+  { type: "location"; at: number; point: LatLng; accuracyMeters: number } |
   { type: "steps"; at: number; total: number } |
   { type: "anchor"; at: number; anchor: PositionAnchor } |
   // A native step subscription. A fresh one counts from zero; `joined` continues an existing cumulative session
@@ -80,6 +84,8 @@ export type PositionState = {
   traveled: number; motion: MotionSample[]; turn: number;
   lastAt: number; lastStepsAt?: number; total: number; lastMoveAt?: number;
   needsAnchor: boolean; estimate?: PositionEstimate;
+  // The last correction shifts the tracking frame; consumers must not mistake it for walked distance.
+  lastLocationCorrection?: { sequence: number; arcId: string; from: number; to: number; at: number };
   // Counter continuity is independent of the anchor: `total` is the last cumulative value of the current subscription.
   counterActive: boolean; counterFresh: boolean; counterAt?: number; lastCallbackAt?: number; joinedSession?: boolean;
   // Unchanged totals during walking-like motion: the counted steps may arrive later, or never.
@@ -154,12 +160,12 @@ export function initialPosition(): PositionState {
     frameShift: 0, attitudeJumps: 0, turnAllowance: 0 };
 }
 
-function atOffset(arc: Arc, offset: number): LatLng {
+export function atOffset(arc: Arc, offset: number): LatLng {
   const t = Math.min(1, Math.max(0, offset / arc.meters));
   return { lat: arc.from.lat + t * (arc.to.lat - arc.from.lat), lng: arc.from.lng + t * (arc.to.lng - arc.from.lng) };
 }
 
-function positionSpans(graph: PositionGraph, arc: Arc, candidate: Candidate, radius: number): [LatLng, LatLng][] {
+export function positionSpans(graph: PositionGraph, arc: Arc, candidate: Candidate, radius: number): [LatLng, LatLng][] {
   const spans: [LatLng, LatLng][] = [[atOffset(arc, candidate.offset - radius), atOffset(arc, candidate.offset + radius)]];
   // Extend along connected permitted centerlines. Stop at corners or changes of room scope.
   for (const forward of [false, true]) {
@@ -359,7 +365,7 @@ function withoutEstimate(state: PositionState, status: PositionStatus, reason: s
 }
 
 // Recomputes the combined uncertainty from its parts. Without candidates the last along-path range is kept.
-function settle(state: PositionState): PositionState {
+export function settle(state: PositionState): PositionState {
   const along = state.candidates.length
     ? Math.max(...state.candidates.map(candidate => Math.max(candidate.behind ?? 0, candidate.ahead ?? 0))) : state.uncertainty.along;
   const parts = { ...state.uncertainty, along, pending: state.pending?.meters ?? 0 };
@@ -389,8 +395,18 @@ export function updatePosition(graph: PositionGraph, state: PositionState, event
   if (event.type === "anchor") {
     const directions = anchorDirections(graph, event.anchor);
     const offset = event.anchor.offsetMeters ?? 0;
-    const selected = directions.filter(arc => (!event.anchor.directionId || arc.id === event.anchor.directionId) &&
-      Number.isFinite(offset) && offset >= 0 && offset < arc.meters);
+    const edge = event.anchor.edge;
+    const forward = edge && graph.arcs.get(`${edge.edgeIndex}:f`);
+    const reverse = edge && graph.arcs.get(`${edge.edgeIndex}:r`);
+    const length = forward?.meters ?? reverse?.meters;
+    // Both directions represent the same position. Do not infer heading from the route the user just selected.
+    const selected = edge ? (Number.isSafeInteger(edge.edgeIndex) && length !== undefined &&
+      Number.isFinite(edge.offsetMeters) && edge.offsetMeters >= 0 && edge.offsetMeters <= length &&
+      (forward?.from.id === event.anchor.nodeId || reverse?.to.id === event.anchor.nodeId)
+      ? [forward && { arc: forward, offset: edge.offsetMeters }, reverse && { arc: reverse, offset: length - edge.offsetMeters }]
+        .filter((item): item is { arc: Arc; offset: number } => !!item && item.offset < item.arc.meters)
+      : []) : directions.filter(arc => (!event.anchor.directionId || arc.id === event.anchor.directionId) &&
+      Number.isFinite(offset) && offset >= 0 && offset < arc.meters).map(arc => ({ arc, offset }));
     const mapping = Math.max(event.anchor.uncertaintyMeters ?? 0,
       graph.preliminary ? config.preliminaryMapMeters : config.verifiedMapAllowanceMeters);
     const carry = evaluateCarry(state.carry, config);
@@ -398,10 +414,10 @@ export function updatePosition(graph: PositionGraph, state: PositionState, event
       ? { bearing: wrap(carry.heading + carry.yaw), errorDegrees: config.carryPriorError + (carry.disagreement ?? 0), source: "carried-heading" }
       : undefined;
     const prior = event.anchor.prior ?? carried;
-    const candidates = selected.flatMap(arc => possibleScopes("origin", arc.rooms, event.anchor.originRoom, graph.destinationRoom)
-      .map(scope => ({ arcId: arc.id, offset, heading: arc.bearing, scope, score: priorPenalty(prior, arc.bearing, config),
+    const candidates = selected.flatMap(({ arc, offset: candidateOffset }) => possibleScopes("origin", arc.rooms, event.anchor.originRoom, graph.destinationRoom)
+      .map(scope => ({ arcId: arc.id, offset: candidateOffset, heading: arc.bearing, scope, score: priorPenalty(prior, arc.bearing, config),
         behind: 0, ahead: 0 })));
-    const excludedDirection = !event.anchor.directionId &&
+    const excludedDirection = !edge && !event.anchor.directionId &&
       (graph.observable.get(event.anchor.nodeId) ?? []).some(arc => !directions.some(direction => direction.id === arc.id));
     const base = initialPosition();
     return { ...base, anchor: event.anchor, anchorAt: event.at, lastAt: event.at, uncertaintyMeters: mapping,
@@ -419,6 +435,7 @@ export function updatePosition(graph: PositionGraph, state: PositionState, event
       needsAnchor: !candidates.length || candidates.length > config.maxCandidates || excludedDirection };
   }
   state = { ...state, lastAt: event.at };
+  if (event.type === "location") return fuseIndoorLocation(graph, state, event, config);
   if (event.type === "subscribed") {
     const joined = event.joined && Number.isSafeInteger(event.joined.total) && event.joined.total >= 0 &&
       Number.isFinite(event.joined.at) && event.joined.at <= event.at ? event.joined : undefined;
@@ -458,9 +475,14 @@ function updateMotion(state: PositionState, event: MotionSample, config: Config)
   const turn = headingDelta(previous.yaw, sample.yaw);
   const elapsed = (event.sensorAt - previous.sensorAt) / 1000;
   const supported = elapsed * Math.max(previous.rotationRate, event.rotationRate);
-  const repositioned = event.orientation !== previous.orientation ||
-    Math.abs(headingDelta(previous.pitch, event.pitch)) > config.maxTiltChange ||
-    Math.abs(headingDelta(previous.roll, event.roll)) > config.maxTiltChange;
+  // A phone can be put into a pocket gradually: checking only adjacent 80 ms samples misses that change and
+  // lets its yaw masquerade as a walking turn. Compare with the oldest sample in the current motion window as
+  // well, but never with samples from before the current anchor or floor transition.
+  const tiltSince = state.carry?.since ?? state.anchorAt ?? -Infinity;
+  const tiltReference = history.find(item => item.at >= tiltSince && event.at - item.at <= config.batchMs) ?? previous;
+  const tiltChanged = (from: MotionSample) => Math.abs(headingDelta(from.pitch, event.pitch)) > config.maxTiltChange ||
+    Math.abs(headingDelta(from.roll, event.roll)) > config.maxTiltChange;
+  const repositioned = event.orientation !== previous.orientation || tiltChanged(previous) || tiltChanged(tiltReference);
   const interrupted = event.at - previous.at > config.sensorGapMs;
   const jumpedAttitude = !repositioned && !interrupted && Math.abs(turn) > 9 && Math.abs(turn) > supported + 8;
   const carry = !state.carry || state.carry.broken ? state.carry : {

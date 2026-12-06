@@ -433,7 +433,7 @@ function calibratePlan(
       error(`${path}.calibration.status`, "Field-verified calibration requires measured reference points and independent checks.");
       return failed(status);
     }
-    warn(`${path}.calibration.status`, "Preliminary placement; for development and visual review only.");
+    warn(`${path}.calibration.status`, "Preliminary placement; accuracy has not been field-verified.");
     return { alignment, report: { floor: floor.id, status, valid: true,
       metersPerPixel: alignment.metersPerPixel, rotationDegrees: alignment.rotationDegrees } };
   }
@@ -510,8 +510,8 @@ function calibratePlan(
     if (!checks.length) fail(".checkDistances", "Field-verified calibration needs at least one passing check distance.");
     if (!isText(calibration.verifiedOn)) fail(".verifiedOn", "Field-verified calibration needs a verification date.");
   } else if (valid) {
-    warn(`${path}.calibration.status`, `Preliminary calibration (${alignment.rmsMeters.toFixed(2)} m RMS); for development and ` +
-      "visual review only.");
+    warn(`${path}.calibration.status`, `Preliminary calibration (${alignment.rmsMeters.toFixed(2)} m RMS); ` +
+      "accuracy has not been field-verified.");
   }
   const derived = points.filter((point) => point.source === "derived");
   if (derived.length) {

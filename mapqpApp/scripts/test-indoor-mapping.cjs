@@ -36,7 +36,7 @@ test('numbered-plan registration round trips coordinates independently of geogra
 const fs = require('node:fs');
 const path = require('node:path');
 const { loadIndoor } = require('./load-indoor-modules.cjs');
-const privatePackage = path.join(__dirname, '../private/packages/unity-hall.json');
+const privatePackage = path.join(__dirname, '../src/data/unity-hall.json');
 const skip = !fs.existsSync(privatePackage);
 const loadPackage = () => require('./load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(privatePackage, 'utf8')));
 const { distanceMeters, toLocal, getPlanAlignment } = skip ? {} : loadIndoor('plan-alignment');
@@ -96,7 +96,7 @@ test('All floors: hallway dead ends stop outside stair and elevator drawings', {
   const inside = [];
   for (const floor of pkg.floors.filter(({ id }) => CHECKED_FLOORS.includes(id))) {
     const alignment = getPlanAlignment(floor.plan);
-    const image = decodePng(path.join(__dirname, '../private/floor-plans', `${floor.plan.asset}.png`));
+    const image = decodePng(path.join(__dirname, '../assets/floor-plans', `${floor.plan.asset}.png`));
     for (const node of pkg.nodes.filter((entry) => entry.floor === floor.id && entry.kind === 'hallway' && degree.get(entry.id) === 1)) {
       const [x, y] = alignment.latLngToPixel(node).map(Math.round);
       const [r, g, b] = image.rgba(x, y);

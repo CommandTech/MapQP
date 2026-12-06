@@ -72,7 +72,7 @@ test('field recording caps sensor events and annotations independently and shows
   assert.equal(trace.get().annotations, 0);
 });
 
-test('GPS lifecycle snapshots already running watches and production recording stays disabled', () => {
+test('GPS lifecycle and explicit trace recording work in all builds', () => {
   const { fieldGpsWatch, automationTrace: trace } = session();
   const watch = fieldGpsWatch();
   watch('permission-result', { status: 'granted' });
@@ -82,12 +82,14 @@ test('GPS lifecycle snapshots already running watches and production recording s
   watch('stopped');
   assert.equal(trace.payload().events.at(-1).data.status, 'stopped');
   const production = session(false);
-  assert.equal(production.fieldGpsWatch(), undefined);
+  const productionWatch = production.fieldGpsWatch();
+  assert.equal(typeof productionWatch, 'function');
+  productionWatch('watching');
   production.automationTrace.configure({ scenario });
   production.automationTrace.start();
   production.automationTrace.annotate('checkpoint');
-  assert.equal(production.automationTrace.get().count, 0);
-  assert.equal(production.automationTrace.get().annotations, 0);
+  assert.equal(production.automationTrace.get().count, 2);
+  assert.equal(production.automationTrace.get().annotations, 1);
 });
 
 test('field analysis compares measured position, reports manual actions and keeps proposals separate from commits', () => {

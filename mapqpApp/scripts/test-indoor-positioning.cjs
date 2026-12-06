@@ -57,6 +57,77 @@ test('a confirmed entrance with one inward edge estimates a straight walk with a
   assert.deepEqual(positioningFeatures('1', state.estimate).map(item => item.type), ['line', 'line', 'point']);
 });
 
+test('a fresh location can correct the actual corridor estimate without inventing walked steps', () => {
+  const t = tracker(straight());
+  t.anchor('a');
+  const before = t.step(10, 1);
+  const at = before.lastMoveAt + 100;
+  const fix = fromLocal({lat0: 42, lng0: -71}, {x: 0, y: 5});
+  const after = t.put({type:'location', at, point:fix, accuracyMeters:2});
+  assert.ok(after.candidates[0].offset > before.candidates[0].offset);
+  assert.ok(after.candidates[0].offset - before.candidates[0].offset <= 1);
+  assert.equal(after.traveled, before.traveled);
+  assert.equal(after.lastMoveAt, before.lastMoveAt);
+  assert.deepEqual(after.candidates[0].spans, before.candidates[0].spans);
+  assert.ok(after.uncertaintyMeters >= before.uncertaintyMeters);
+  assert.equal(after.lastLocationCorrection.from, before.candidates[0].offset);
+  const repeated = t.put({type:'location', at:at + 1000, point:fix, accuracyMeters:2});
+  assert.equal(repeated.candidates[0].offset, after.candidates[0].offset);
+});
+
+test('location corrections abstain for poor, implausible, stale or ambiguous positions', () => {
+  const t = tracker(straight());
+  t.anchor('a');
+  const before = t.step(10, 1);
+  const fix = fromLocal({lat0: 42, lng0: -71}, {x: 0, y: 5});
+  for (const event of [
+    {type:'location',at:400,point:fix,accuracyMeters:20},
+    {type:'location',at:500,point:fromLocal({lat0:42,lng0:-71},{x:100,y:100}),accuracyMeters:2},
+    {type:'location',at:5000,point:fix,accuracyMeters:2},
+  ]) {
+    const next = t.put(event);
+    assert.equal(next.candidates[0].offset, before.candidates[0].offset);
+    assert.equal(next.lastLocationCorrection, undefined);
+  }
+  const p=fixture([node('a',0,0),node('b',0,100)], [edge('a','b')]);
+  const ambiguous=tracker(p);
+  ambiguous.anchor('a',0,{edge:{edgeIndex:0,offsetMeters:30}});
+  const state=ambiguous.put({type:'location',at:100,point:fix,accuracyMeters:2});
+  assert.equal(state.status,'ambiguous');
+  assert.equal(state.lastLocationCorrection,undefined);
+});
+
+test('an estimated edge origin keeps both directions and its existing uncertainty', () => {
+  const t = tracker(straight());
+  const state = t.anchor('a', 0, { edge: { edgeIndex: 0, offsetMeters: 30 }, uncertaintyMeters: 6 });
+  assert.equal(state.status, 'ambiguous');
+  assert.equal(state.needsAnchor, false);
+  assert.equal(state.uncertaintyMeters, 6);
+  assert.deepEqual(state.candidates.map(candidate => candidate.arcId).sort(), ['0:f', '0:r']);
+  const forward = state.candidates.find(candidate => candidate.arcId === '0:f');
+  const reverse = state.candidates.find(candidate => candidate.arcId === '0:r');
+  assert.equal(forward.offset, 30);
+  assert.ok(Math.abs(reverse.offset - (t.graph().arcs.get('0:r').meters - 30)) < .001);
+  assert.equal(state.estimate, undefined);
+  const walking = t.step(10, 1);
+  // A straight walk alone cannot establish which way the person faced when positioning restarted.
+  assert.equal(walking.status, 'ambiguous');
+  assert.equal(walking.candidates.length, 2);
+  assert.ok(walking.uncertaintyMeters >= 6);
+});
+
+test('edge anchors respect one-way policy and reject invalid locations', () => {
+  const p = fixture([node('a', 0, 0), node('b', 0, 100)], [edge('a', 'b', { oneWay: true })]);
+  const t = tracker(p);
+  const valid = t.anchor('a', 0, { edge: { edgeIndex: 0, offsetMeters: 30 } });
+  assert.deepEqual(valid.candidates.map(candidate => candidate.arcId), ['0:f']);
+  const invalid = t.anchor('a', 1, { edge: { edgeIndex: 0, offsetMeters: 101 } });
+  assert.equal(invalid.status, 'unavailable');
+  assert.equal(invalid.needsAnchor, true);
+  const wrongNode = t.anchor('b', 2, { edge: { edgeIndex: 0, offsetMeters: 30 } });
+  assert.equal(wrongNode.status, 'unavailable');
+});
+
 test('similar branches stay ambiguous and a parallel corridor is never a snap target', () => {
   const p = fixture([
     node('a',0,0,'entrance'),node('junction',0,.65),node('left',-1,4),node('right',1,4),
@@ -122,6 +193,34 @@ test('stationary rotation cannot move the marker, and repositioning requires a n
   assert.equal(t.put(sample(520,{pitch:40})).reason,'phone repositioned');
   assert.equal(t.state().estimate,undefined);
   assert.equal(t.state().needsAnchor,true);
+});
+
+test('a gradual phone reposition cannot masquerade as a walking turn', () => {
+  const t = tracker(straight());
+  t.anchor('a');
+  t.step(10, 1);
+  // Every adjacent tilt change is small, but together they indicate the phone was put away or picked up.
+  for (const [at, pitch] of [[420, 5], [520, 11], [620, 17], [720, 23]]) {
+    assert.equal(t.put(sample(at, { pitch })).needsAnchor, false);
+  }
+  const changed = t.put(sample(820, { pitch: 29 }));
+  assert.equal(changed.reason, 'phone repositioned');
+  assert.equal(changed.needsAnchor, true);
+  assert.equal(changed.estimate, undefined);
+  const steps = t.put({ type: 'steps', at: 830, total: 2 });
+  assert.equal(steps.traveled, POSITIONING.stepMeters);
+  assert.equal(steps.estimate, undefined);
+});
+
+test('normal small tilts and samples before a new anchor do not falsely indicate a carry change', () => {
+  const t = tracker(straight());
+  t.put(sample(10, { pitch: -30 }));
+  t.put(sample(50));
+  t.anchor('a', 100);
+  for (const [at, pitch] of [[110, 0], [210, 6], [310, -5], [410, 7]]) {
+    assert.equal(t.put(sample(at, { pitch })).needsAnchor, false);
+  }
+  assert.equal(t.put({ type: 'steps', at: 420, total: 1 }).status, 'estimated');
 });
 
 test('an attitude jump without gyroscope support is excluded from heading instead of being applied as a turn', () => {
@@ -239,7 +338,7 @@ test('stairs or elevator suspension discards counts and resumes only at the manu
   }
 });
 
-const privatePackage = path.join(__dirname, '../private/packages/unity-hall.json');
+const privatePackage = path.join(__dirname, '../src/data/unity-hall.json');
 test('private entrance anchors use the current package and keep preliminary edges behind the accepted preview policy',
   { skip: !fs.existsSync(privatePackage) }, () => {
     const pkg = require('./load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(privatePackage, 'utf8')));
@@ -270,10 +369,10 @@ test('versioned traces replay deterministically, including pause and re-anchor, 
   assert.equal(t.trace.limited,true);
 });
 
-function sensorHarness({ available=true, defer=false }={}) {
+function sensorHarness({ available=true, defer=false, platform='ios' }={}) {
   const source = fs.readFileSync(path.join(__dirname,'../src/hooks/use-indoor-positioning.ts'),'utf8');
   const js = ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
-  const exports={}, counts={motion:0,steps:0,removed:0,permission:0}, effects=[];
+  const exports={}, counts={motion:0,steps:0,removed:0,permission:0}, effects=[], writes=[];
   const events={};
   let clock=0, released;
   const timers=[];
@@ -294,10 +393,12 @@ function sensorHarness({ available=true, defer=false }={}) {
           counts.steps++;events.steps=handler;return {remove(){counts.removed++;}};
         }},
     },
-    react:{useState:init=>[init,()=>{}],useRef:current=>({current}),useEffect:effect=>effect && effects.push(effect)},
-    'react-native':{AppState:app,Platform:{OS:'ios'},Share:{}},
+    react:{useState:init=>[init,value=>writes.push(value)],useRef:current=>({current}),useEffect:effect=>effect && effects.push(effect)},
+    'react-native':{AppState:app,Platform:{OS:platform},Share:{}},
     '../indoor/indoor-positioning':loadIndoor('indoor-positioning'),
     '../indoor/automation-session':loadIndoor('automation-session'),
+    '../indoor/raw-location':loadIndoor('raw-location'),
+    '../indoor/adaptive-stride':loadIndoor('adaptive-stride'),
   };
   // The real shared step session, on the mocked pedometer, with timers the test runs explicitly.
   const sessionJs = ts.transpileModule(fs.readFileSync(path.join(__dirname,'../src/indoor/step-session.ts'),'utf8'),
@@ -308,7 +409,8 @@ function sensorHarness({ available=true, defer=false }={}) {
   stepSession.stepSessionInfo=stepSession.stepSessionInfo;
   dependencies['../indoor/step-session']=stepSession;
   vm.runInNewContext(js,{exports,require:name=>dependencies[name],performance:{now:()=>++clock},setInterval:()=>1,clearInterval(){}});
-  return {counts,events,app,stepSession,runTimers:()=>{for(const timer of timers.splice(0))timer.fn();},release:()=>released(true),mount:(active)=>{
+  return {counts,events,app,writes,rawFixes:dependencies['../indoor/raw-location'],advance:ms=>{clock+=ms;return clock;},stepSession,
+    motionEvent:exports.motionEvent,runTimers:()=>{for(const timer of timers.splice(0))timer.fn();},release:()=>released(true),mount:(active)=>{
     exports.useIndoorPositioning({active,graph:positioningGraph(straight(),'1',policy),anchor:{nodeId:'a'},anchorKey:'a',
       frameKey:'1',buildingId:'synthetic',policy,stepMeters:POSITIONING.stepMeters});
     // The sensor session effect first, then the anchor effect.
@@ -319,6 +421,49 @@ function sensorHarness({ available=true, defer=false }={}) {
   }};
 }
 const flush = () => new Promise(resolve => setImmediate(resolve));
+
+test('the live indoor sensor session consumes fresh raw fixes and unsubscribes on background', async () => {
+  const h=sensorHarness();
+  const cleanup=h.mount(true);
+  await flush();
+  h.events.steps({steps:0});
+  for(let i=0;i<4;i++) {
+    const time=h.advance(100);
+    h.events.motion({rotation:{alpha:0,beta:0,gamma:0,timestamp:time/1000}, orientation:0,
+      acceleration:{x:1,y:0,z:0},accelerationIncludingGravity:{x:1,y:0,z:10},
+      rotationRate:{alpha:0,beta:0,gamma:0}});
+  }
+  h.events.steps({steps:1});
+  const before=h.writes.filter(value=>value?.state).at(-1).state;
+  assert.equal(before.status,'estimated');
+  const fix=fromLocal({lat0:42,lng0:-71},{x:0,y:5});
+  h.rawFixes.publishRawFix({coords:{latitude:fix.lat,longitude:fix.lng,accuracy:2},timestamp:Date.now()});
+  const after=h.writes.filter(value=>value?.state).at(-1).state;
+  assert.ok(after.candidates[0].offset>before.candidates[0].offset);
+  assert.equal(after.traveled,before.traveled);
+  h.events.app('background');
+  const writes=h.writes.length;
+  h.rawFixes.publishRawFix({coords:{latitude:fix.lat,longitude:fix.lng,accuracy:2},timestamp:Date.now()});
+  assert.equal(h.writes.length,writes);
+  cleanup();
+});
+
+test('standalone Android and iOS subscribe to available motion sensors and interpret gyro axes', async () => {
+  for (const platform of ['android', 'ios']) {
+    const h = sensorHarness({ platform });
+    const cleanup = h.mount(true);
+    await flush();
+    assert.equal(h.counts.motion, 1);
+    assert.equal(h.counts.steps, 1);
+    const sample = h.motionEvent({ rotation: { alpha: 0, beta: 0, gamma: 0, timestamp: 1 },
+      acceleration: { x: 0, y: 0, z: 0 }, accelerationIncludingGravity: { x: 0, y: 0, z: 10 },
+      rotationRate: platform === 'android' ? { alpha: 1, beta: 2, gamma: 3 } : { alpha: 3, beta: 2, gamma: 1 },
+      orientation: 0 }, 100);
+    assert.equal(sample.verticalRate, 3);
+    cleanup();
+    h.runTimers();
+  }
+});
 
 test('opt-out and missing sensors do not subscribe or request permission', async () => {
   for(const enabled of [false,true]){

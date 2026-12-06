@@ -1,28 +1,30 @@
 // Shared coordination of combined outdoor-to-indoor journeys for Standard and Accessible Navigation (Phase 7).
 //
 // The journey lives in `journeyStore`. Only the focused navigation screen that owns the journey plans it and drives its
-// outdoor leg, so two mounted navigation screens never act on the same journey. Development builds with private
-// building data only; without them, room destinations are not offered.
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { AccessibilityInfo } from "react-native";
+// outdoor leg, so two mounted navigation screens never act on the same journey. Room destinations are available
+// whenever the corresponding building data is present.
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { AccessibilityInfo, AppState } from "react-native";
 import { useSettings } from "../context/settings-context";
 import {
   journeyActive, journeyStore, prepareHandoff, samePolicy,
   type CombinedJourney, type JourneyRoom,
 } from "../indoor/combined-journey";
-import { indoorStartCandidates } from "../indoor/indoor-start-location";
+import { indoorStartCandidates, nearbyEntranceId, nearbyEntranceOrigin, possiblyNearEntrance } from "../indoor/indoor-start-location";
 import type { ConfirmedIndoorOrigin } from "../indoor/indoor-routing";
 import type { RoomSearchResult } from "../indoor/destination-search";
 import { indoorOptionsFor, planCombinedJourney, type JourneyPolicy } from "../indoor/entrance-selection";
 import { DEFAULT_ELEVATOR_WAIT_SECONDS, routeIndoors } from "../indoor/indoor-routing";
 import { loadPrivateIndoorData, outdoorBuildings } from "../indoor/private-data";
-import { getDistanceFromLatLonInMeters, type Building, type Coordinates, type JourneyNavigationEvent, type JourneyTarget } from "../utils/map-logic";
+import { type Building, type Coordinates, type JourneyNavigationEvent, type JourneyTarget } from "../utils/map-logic";
 import { getRelaxedRoutingPreferences, routeBetween, type RoutingPreferences } from "../utils/routing";
 import { useEntranceDetection } from "./use-entrance-detection";
 import type { InferredEntry } from "../indoor/entrance-detection";
 import { recordAutomation } from "../indoor/automation-session";
+import { isFreshGpsFix, subscribeRawFixes, type RawFix } from "../indoor/raw-location";
+import { clearRecentIndoorOrigin, getRecentIndoorOrigin, hasRecentIndoorContext } from "../indoor/recent-indoor-origin";
+import { pressureProfileForPackage, type PressureProfile } from "../indoor/indoor-floor-detection";
 
-const development = typeof __DEV__ !== "undefined" && __DEV__;
 const HANDOFF_TIMEOUT_MS = 8000;
 let instances = 0;
 
@@ -45,12 +47,29 @@ type Navigation = {
 };
 
 export function useCombinedJourney(navigation: Navigation, buildings: readonly Building[],
-  focused: boolean, onStartInside: (destination: JourneyRoom, origins?: ConfirmedIndoorOrigin[]) => void) {
+  focused: boolean, onStartInside: (destination: JourneyRoom, origins?: ConfirmedIndoorOrigin[]) => void,
+  estimatePressureFloor?: (profile: PressureProfile | undefined) => string | undefined) {
   const journey = useSyncExternalStore(journeyStore.subscribe, journeyStore.get, journeyStore.get);
   const settings = useSettings();
   const owner = useRef(`navigation-screen-${++instances}`).current;
   const navigationRef = useRef(navigation);
   navigationRef.current = navigation;
+  // The outdoor map position is filtered and snapped to the route; use the phone's actual reading and accuracy for
+  // indoor-start and doorway decisions instead.
+  const [rawFix, setRawFix] = useState<RawFix>();
+  const rawFixRef = useRef(rawFix);
+  rawFixRef.current = rawFix;
+  useEffect(() => {
+    if (!focused) { setRawFix(undefined); return; }
+    return subscribeRawFixes(setRawFix);
+  }, [focused]);
+  useEffect(() => {
+    if (!focused) return;
+    const listener = AppState.addEventListener("change", state => {
+      if (state !== "active") clearRecentIndoorOrigin();
+    });
+    return () => { listener.remove(); clearRecentIndoorOrigin(); };
+  }, [focused]);
   const requested = useMemo<JourneyPolicy>(() => ({
     outdoor: { avoidStairs: !!settings.avoidStairs, avoidIndoorRoutes: !!settings.avoidIndoorRoutes,
       avoidInaccessibleCrosswalks: !!settings.avoidInaccessibleCrosswalks },
@@ -68,29 +87,47 @@ export function useCombinedJourney(navigation: Navigation, buildings: readonly B
     }
   }, [focused, active, owns, journey.id, journey.phase, owner]);
 
-  const packageFor = useCallback((buildingId: string) => development
-    ? loadPrivateIndoorData().packages.find((pkg) => pkg.buildingId === buildingId) : undefined, []);
+  const packageFor = useCallback((buildingId: string) =>
+    loadPrivateIndoorData().packages.find((pkg) => pkg.buildingId === buildingId), []);
   const outdoorBuildingFor = useCallback((name: string) => buildings.find((building) => building.name === name), [buildings]);
+  const indoorOriginsFor = useCallback((pkg: NonNullable<ReturnType<typeof packageFor>>) => {
+    const data = loadPrivateIndoorData();
+    const floor = estimatePressureFloor?.(pressureProfileForPackage(pkg, data.pressureProfiles));
+    const fix = rawFixRef.current;
+    const recent = getRecentIndoorOrigin(pkg, fix, floor);
+    if (recent) return { origins: [recent], knownInside: true };
+    const coordinates = fix && fix.accuracy != null ? { ...fix, accuracy: fix.accuracy } : null;
+    const inside = hasRecentIndoorContext(pkg, fix);
+    const candidates = coordinates && (inside || !possiblyNearEntrance(pkg, coordinates))
+      ? indoorStartCandidates(pkg, coordinates) : [];
+    // If the user was already inside, project the fresh location onto the pressure-estimated floor before
+    // considering a nearby doorway. The entrance is not their current position merely because GPS is near it.
+    if (inside) {
+      const onFloor = floor ? candidates.filter(candidate => candidate.floorId === floor) : candidates;
+      return { origins: onFloor, knownInside: true };
+    }
+    const entrance = coordinates && nearbyEntranceOrigin(pkg, coordinates);
+    return { origins: entrance ? [entrance] : candidates, knownInside: false };
+  }, [estimatePressureFloor]);
 
   // Selecting a room starts planning directly, like selecting a building.
   const startRoom = useCallback((result: RoomSearchResult) => {
-    if (!development || result.mapping === "unmapped") return false;
+    if (result.mapping === "unmapped") return false;
     const pkg = packageFor(result.destination.buildingId);
     if (!pkg) return false;
     navigationRef.current.handleCancelRoute();
     const destination: JourneyRoom = { kind: "room", buildingId: result.destination.buildingId, roomId: result.destination.roomId,
       floorId: result.destination.floorId, doorwayIds: result.destination.doorwayIds };
-    const coordinates = navigationRef.current.coordinates;
-    const origins = coordinates ? indoorStartCandidates(pkg, coordinates) : [];
-    if (origins.length) {
+    const { origins, knownInside } = indoorOriginsFor(pkg);
+    if (origins.length || knownInside) {
       journeyStore.dispatch({ type: "cancel", id: journeyStore.get().id });
-      onStartInside(destination, origins);
+      onStartInside(destination, origins.length ? origins : undefined);
       return true;
     }
     journeyStore.dispatch({ type: "start", destination, owner, requested: requestedRef.current,
       labels: { room: `Room ${result.room.number}`, building: result.buildingName, floor: result.floorLabel } });
     return true;
-  }, [owner, packageFor, onStartInside]);
+  }, [owner, packageFor, onStartInside, indoorOriginsFor]);
 
   // Planning: runs once per planning episode, in the owning focused screen, once a location is available.
   const planned = useRef<CombinedJourney | null>(null);
@@ -107,11 +144,11 @@ export function useCombinedJourney(navigation: Navigation, buildings: readonly B
         message: "Indoor directions are not available for this building." } });
       return;
     }
-    const indoorOrigins = indoorStartCandidates(pkg, coordinates);
-    if (indoorOrigins.length) {
+    const { origins: indoorOrigins, knownInside } = indoorOriginsFor(pkg);
+    if (indoorOrigins.length || knownInside) {
       const destination = journey.destination;
       journeyStore.dispatch({ type: "cancel", id });
-      onStartInside(destination, indoorOrigins);
+      onStartInside(destination, indoorOrigins.length ? indoorOrigins : undefined);
       return;
     }
     const origin = { latitude: coordinates.latitude, longitude: coordinates.longitude, label: "Your current location" };
@@ -139,7 +176,7 @@ export function useCombinedJourney(navigation: Navigation, buildings: readonly B
       if (isCurrent()) journeyStore.dispatch({ type: "failed", id, failure: { reason: "planning-error",
         message: "The journey could not be planned. Try again." } });
     });
-  }, [focused, owns, journey, navigation.coordinates, packageFor, outdoorBuildingFor, onStartInside]);
+  }, [focused, owns, journey, navigation.coordinates, packageFor, outdoorBuildingFor, onStartInside, indoorOriginsFor]);
 
   // Outdoor leg: the owning focused screen routes to the selected entrance with the accepted preferences. Ordinary
   // rerouting keeps this target; an unreachable entrance makes map-logic report back, and planning runs again.
@@ -224,22 +261,9 @@ export function useCombinedJourney(navigation: Navigation, buildings: readonly B
   }, [owner, packageFor]);
   const confirmEntry = useCallback(() => handoff(journey.id), [handoff, journey.id]);
   const confirmAutomaticEntry = useCallback((entry: InferredEntry) => handoff(journey.id, entry), [handoff, journey.id]);
-  const proximityAttempt = useRef<string | null>(null);
-  useEffect(() => {
-    const location = navigation.coordinates;
-    const entrance = journey.entrance;
-    if (!focused || !owns || journey.phase !== "outdoor" || journey.handoffFailure || !location || !entrance) return;
-    const distance = getDistanceFromLatLonInMeters(location.latitude, location.longitude, entrance.latitude, entrance.longitude);
-    if (!Number.isFinite(distance) || distance > 5) return;
-    const key = `${journey.id}:${entrance.id}`;
-    if (proximityAttempt.current === key) return;
-    proximityAttempt.current = key;
-    handoff(journey.id);
-  }, [focused, owns, journey.id, journey.phase, journey.entrance, journey.handoffFailure, navigation.coordinates, handoff]);
-
   // A different entrance, after explicit confirmation: its indoor route is planned under the accepted policy only
   // (no relaxation, no new consent). If it is not permitted, the current journey is kept unchanged.
-  const switchEntrance = useCallback(async (entranceId: string) => {
+  const switchEntrance = useCallback(async (entranceId: string, automatically = false) => {
     const current = journeyStore.get();
     const pkg = current.destination && packageFor(current.destination.buildingId);
     const building = pkg && outdoorBuildingFor(pkg.outdoorBuildingName);
@@ -251,12 +275,49 @@ export function useCombinedJourney(navigation: Navigation, buildings: readonly B
     const result = await planCombinedJourney({ pkg, outdoorEntrances: building.entrances, destination: current.destination,
       policy: current.policy, entranceIds: [entranceId], routeOutdoor: async () => ({ seconds: 0, meters: 0 }),
       routeIndoor: (data, request) => routeIndoors(data, request, outdoorBuildings), relaxations: () => [],
-      isCurrent: () => journeyStore.get().id === id && journeyStore.get().phase === "outdoor" });
+      isCurrent: () => journeyStore.get().id === id && journeyStore.get().phase === "outdoor" &&
+        journeyStore.get().owner === owner && handoffFocused.current });
     if (result.status !== "ready" || result.consent) return refused;
+    const latest = journeyStore.get();
+    const fix = rawFixRef.current;
+    if (latest.id !== id || latest.phase !== "outdoor" || latest.owner !== owner || latest.entrance?.id !== current.entrance?.id ||
+        !handoffFocused.current || (automatically && (!fix || fix.accuracy == null ||
+        !isFreshGpsFix(fix, Date.now()) || nearbyEntranceId(pkg, { ...fix, accuracy: fix.accuracy }) !== entranceId))) return refused;
     journeyStore.dispatch({ type: "switch-entrance", id, choice: result.choice, outdoorBuildingId: building.id });
-    confirmEntry();
+    handoff(id);
     return { ok: true };
-  }, [owner, packageFor, outdoorBuildingFor, confirmEntry]);
+  }, [owner, packageFor, outdoorBuildingFor, handoff]);
+
+  // The user may use a different doorway than the one chosen during planning. Match a single mapped entrance,
+  // validate its indoor route against the accepted policy, and only then use its known floor as the pressure anchor.
+  const proximityAttempt = useRef<string | null>(null);
+  const proximitySwitch = useRef<{ key: string; pending: boolean; retryAt: number } | null>(null);
+  useEffect(() => {
+    const location = rawFix;
+    if (!focused || !owns || journey.phase !== "outdoor" || journey.handoffFailure || !location || !journey.entrance ||
+        !journey.destination || location.accuracy == null || !isFreshGpsFix(location, Date.now())) return;
+    const pkg = packageFor(journey.destination.buildingId);
+    const entranceId = pkg && nearbyEntranceId(pkg, { ...location, accuracy: location.accuracy });
+    if (!entranceId) { proximityAttempt.current = null; return; }
+    const key = `${journey.id}:${entranceId}`;
+    if (entranceId === journey.entrance.id) {
+      if (proximityAttempt.current === key) return;
+      proximityAttempt.current = key;
+      handoff(journey.id);
+      return;
+    }
+    const previous = proximitySwitch.current;
+    if (previous?.pending || (previous?.key === key && Date.now() < previous.retryAt)) return;
+    const attempt = { key, pending: true, retryAt: 0 };
+    proximitySwitch.current = attempt;
+    void switchEntrance(entranceId, true).catch(() => undefined).finally(() => {
+      if (proximitySwitch.current === attempt) {
+        attempt.pending = false;
+        // A fresh fix can retry a transient failure, without repeatedly planning a disallowed route every GPS update.
+        attempt.retryAt = Date.now() + 5000;
+      }
+    });
+  }, [focused, owns, journey.id, journey.phase, journey.entrance, journey.destination, journey.handoffFailure, rawFix, handoff, packageFor, switchEntrance]);
 
   const resumeOutdoor = useCallback(() => journeyStore.dispatch({ type: "resume-outdoor", id: journeyStore.get().id }), []);
   const answerConsent = useCallback((accepted: boolean) => {
@@ -334,11 +395,10 @@ export function useCombinedJourney(navigation: Navigation, buildings: readonly B
   }, [focused, owns, journey, reader, settings.navigationMode]);
   // Phase 7 hints use raw readings (accuracy as reported), not the filtered and route-snapped navigation position.
   const proximity = owns && journey.phase === "outdoor" ? detection.proximity : { proximity: "unknown" as const, poorAccuracy: false };
-  const roomsAvailable = development;
-  const automationAvailable = development && loadPrivateIndoorData().packages.length > 0;
+  const roomsAvailable = loadPrivateIndoorData().packages.length > 0;
 
   return {
-    journey, active, owns, policyChanged, proximity, roomsAvailable, automationAvailable, detection, rawLocation: !!detection.rawFix,
+    journey, active, owns, policyChanged, proximity, roomsAvailable, detection, rawLocation: !!detection.rawFix,
     destinationLabel: active && journey.labels ? `${journey.labels.building} ${journey.labels.room}` : undefined,
     startRoom, cancel, confirmEntry, resumeOutdoor, answerConsent, retryPlanning, startInside,
     navigateToBuilding, recalculate, keepPolicy, onPickerChange, onPickerCancel,

@@ -1,7 +1,7 @@
 import type { LatLng } from "./building-types";
 import { distanceMeters, toLocal } from "./plan-alignment";
 
-// Experimental calibration from the outdoor approach (development only). Raw GPS readings and cumulative step counts
+// Calibration from the outdoor approach. Raw GPS readings and cumulative step counts
 // recorded during the outdoor leg give a stride length, and the last straight approach gives a weak direction prior.
 // GPS errors are correlated over time, so repeated readings are not treated as independent evidence: endpoint errors
 // are taken at twice the reported accuracy, segment errors are not reduced by averaging, and identical repeated
@@ -16,7 +16,8 @@ export const CALIBRATION = {
   courseToEntranceDegrees: 45, courseStepRatio: [.6, 1.5], courseErrorFloor: 30, courseBiasDegrees: 15,
   bufferMs: 15 * 60 * 1000, bufferEntries: 4000,
 } as const;
-type Config = typeof CALIBRATION;
+export type CalibrationConfig = { readonly [K in keyof typeof CALIBRATION]: typeof CALIBRATION[K] extends number ? number : typeof CALIBRATION[K] };
+type Config = CalibrationConfig;
 
 export type OutdoorFix = { latitude: number; longitude: number; accuracy: number | null; timestamp: number; receivedAt: number };
 export type OutdoorSteps = { total: number; at: number; session?: number };
@@ -178,7 +179,7 @@ export function approachCourse(fixes: OutdoorFix[], steps: OutdoorSteps[], entra
   return { status: "available", bearing, errorDegrees, meters, endAt: run.at(-1)!.receivedAt, toEntranceMeters };
 }
 
-// In-memory buffer of the current outdoor approach (development only). Bounded by age and count.
+// In-memory buffer of the current outdoor approach. Bounded by age and count.
 let fixBuffer: OutdoorFix[] = [];
 let stepBuffer: OutdoorSteps[] = [];
 const trim = <T extends { at?: number; receivedAt?: number }>(entries: T[], now: number) =>

@@ -59,7 +59,7 @@ test('unified opt-in is off by default and shared across navigation modes, then 
   assert.equal(automationTrace.get().count, 0);
   const production = store(false).automationSession;
   production.set(true);
-  assert.equal(production.get(), false);
+  assert.equal(production.get(), true);
 });
 
 test('ordered crossing advances consecutive short instructions on distinct movement and preserves uncertainty', () => {
@@ -73,6 +73,47 @@ test('ordered crossing advances consecutive short instructions on distinct movem
   assert.equal(coordinator.step(300, { instruction: 1, boundary: 2,
     observation: move(300, [span('2:f', 2, 4)], { uncertainty: 1.2 }) }).action.uncertainty, 1.2);
   assert.deepEqual(coordinator.replay().actions, { advance: 2 });
+});
+
+test('a location correction synchronizes the current corridor without counting it as walking', () => {
+  const coordinator = drive([span('0:f', 0, 10), span('1:f', 0, 10)]);
+  coordinator.step(100, { observation: move(100, [span('0:f', 0, 2)]) });
+  const correction = { sequence: 1, arcId: '0:f', from: 2, to: 3, at: 150 };
+  const adjusted = coordinator.step(150, { locationCorrection: correction });
+  assert.equal(adjusted.action, undefined);
+  assert.equal(adjusted.state.offset, 3);
+  assert.equal(adjusted.state.observations, 0);
+  assert.equal(coordinator.step(200, { locationCorrection: correction,
+    observation: move(200, [span('0:f', 3, 5)]) }).action, undefined);
+  const crossing = coordinator.step(300, { locationCorrection: correction,
+    observation: move(300, [span('0:f', 5, 10), span('1:f', 0, 2)]) });
+  assert.equal(crossing.action.kind, 'advance');
+});
+
+test('a correction cannot jump to a different route occurrence or across an instruction boundary', () => {
+  for (const correction of [
+    { sequence: 1, arcId: '1:f', from: 2, to: 3, at: 150 },
+    { sequence: 1, arcId: '0:f', from: 8, to: 9, at: 150 },
+    { sequence: 1, arcId: '0:f', from: 2, to: 10, at: 150 },
+  ]) {
+    const coordinator = drive([span('0:f', 0, 10), span('1:f', 0, 10)]);
+    coordinator.step(100, { observation: move(100, [span('0:f', 0, 2)]) });
+    const result = coordinator.step(150, { locationCorrection: correction });
+    assert.equal(result.action, undefined);
+    assert.equal(result.state.offset, 2);
+  }
+});
+
+test('a step batched with a later location correction is matched before the cursor is rebased', () => {
+  const coordinator=drive([span('0:f',0,10),span('1:f',0,10)]);
+  const correction={sequence:1,arcId:'0:f',from:2,to:3,at:150};
+  const batched=coordinator.step(150,{locationCorrection:correction,observation:move(100,[span('0:f',0,2)])});
+  assert.equal(batched.action,undefined);
+  assert.equal(batched.state.offset,3);
+  assert.equal(batched.state.observations,0);
+  coordinator.step(200,{locationCorrection:correction,observation:move(200,[span('0:f',3,5)])});
+  assert.equal(coordinator.step(300,{locationCorrection:correction,
+    observation:move(300,[span('0:f',5,10),span('1:f',0,2)])}).action.kind,'advance');
 });
 
 test('stale observations, disabled automation, and new sensor scopes cannot advance from prior crossings', () => {
@@ -205,8 +246,10 @@ test('entrance evidence is revalidated at handoff and supporting steps carry unc
   const position = updatePosition(graph, initialPosition(), { type: 'anchor', at: 100, anchor });
   assert.equal(position.total, 0);
   assert.equal(position.uncertaintyMeters, anchor.uncertaintyMeters);
-  const recovery = inferredRecovery(pkg, graph, position);
-  assert.equal(recovery.endpoint.direction, 'forward');
+  const recovery = inferredRecovery(pkg, graph, { ...position, status:'estimated', needsAnchor:false,
+    estimate:{ floorId:'1', point:entry.inside } });
+  assert.equal(recovery.endpoint.direction, undefined);
+  assert.equal(recovery.anchor.edge.edgeIndex, 0);
   assert.equal(recovery.anchor.uncertaintyMeters, position.uncertaintyMeters);
 });
 

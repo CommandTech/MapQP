@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MapQP indoor graph editor</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; color: #18212a; background: #f3f5f7; font: 15px/1.4 system-ui, sans-serif; }
+    header { padding: 14px 20px; background: #fff; border-bottom: 1px solid #d8dfe4; }
+    h1 { margin: 0 0 4px; font-size: 22px; } h2 { margin: 0 0 8px; font-size: 16px; }
+    p { margin: 6px 0; } small, .muted { color: #52616e; }
+    button, select, input { font: inherit; } button, select, input[type=text], input[type=number] { padding: 6px 9px; border: 1px solid #aab7bf; border-radius: 5px; background: white; }
+    button { cursor: pointer; } button:hover { border-color: #245e69; } button:disabled { cursor: default; opacity: .5; }
+    button.primary { color: white; background: #216475; border-color: #216475; }
+    button.active { color: white; background: #933040; border-color: #933040; }
+    label { display: inline-flex; align-items: center; gap: 6px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; background: #fff; border-bottom: 1px solid #d8dfe4; }
+    main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; padding: 12px; }
+    .card { padding: 12px; background: white; border: 1px solid #d8dfe4; border-radius: 8px; }
+    .card + .card { margin-top: 10px; } .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    #viewport { overflow: auto; height: calc(100vh - 190px); min-height: 440px; background: #e5e9ec; border: 1px solid #b6c2ca; }
+    #plan { display: block; background: white; max-width: none; touch-action: manipulation; }
+    #plan line.edge { stroke: #206679; stroke-width: 3; cursor: pointer; }
+    #plan line.edge-hit { stroke: transparent; stroke-width: 14; cursor: pointer; }
+    #plan line.selected { stroke: #d57800; stroke-width: 5; }
+    #plan circle.node { stroke: white; stroke-width: 1.5; cursor: pointer; }
+    #plan circle.hit { fill: transparent; cursor: pointer; }
+    #plan circle.selected { stroke: #ffae00; stroke-width: 3; }
+    #plan text { paint-order: stroke; stroke: white; stroke-width: 2px; font-size: 10px; pointer-events: none; }
+    .legend span { margin-right: 12px; white-space: nowrap; } .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 4px; }
+    .stack { display: grid; gap: 7px; } .stack label { justify-content: space-between; } .stack select { width: 60%; }
+    #roomList { max-height: 270px; overflow: auto; margin-top: 8px; }
+    .room { display: flex; width: 100%; text-align: left; justify-content: space-between; gap: 8px; padding: 6px; border: 0; border-bottom: 1px solid #e2e7ea; border-radius: 0; }
+    .room.selected { background: #fff4d7; } .status-bad { color: #a63035; } .status-good { color: #206d4e; }
+    #message { padding: 8px 16px; background: #e8f3f5; min-height: 38px; }
+    @media (max-width: 900px) { main { grid-template-columns: 1fr; } #viewport { height: 60vh; min-height: 300px; } }
+  </style>
+</head>
+<body>
+  <header><h1>Indoor graph editor</h1><p>Open a building JSON file, edit its floor plans, then export the updated file.</p></header>
+  <div class="toolbar">
+    <label>Building JSON <input id="file" type="file" accept=".json,application/json"></label>
+    <label>Floor <select id="floor" disabled></select></label>
+    <button id="export" class="primary" disabled>Export JSON</button>
+    <span id="dirty" class="muted"></span>
+  </div>
+  <div id="message" role="status" aria-live="polite">Open mapqpApp/src/data/unity-hall.json to begin. Your changes stay in this browser until exported.</div>
+  <main>
+    <section>
+      <div class="row" style="margin-bottom: 8px">
+        <button id="selectMode" class="active">Select</button><button id="addMode">Add node</button><button id="connectMode">Connect nodes</button>
+        <button id="zoomOut">−</button><span id="zoomLabel">100%</span><button id="zoomIn">+</button>
+        <label><input id="showLabels" type="checkbox"> Node IDs</label>
+        <label><input id="showRooms" type="checkbox" checked> Room labels</label>
+      </div>
+      <div id="viewport"><svg id="plan" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Floor plan with nodes and connections"></svg></div>
+      <p class="legend"><span><i class="dot" style="background:#216a7a"></i>Hallway / junction</span><span><i class="dot" style="background:#a32c41"></i>Door</span><span><i class="dot" style="background:#7253a3"></i>Stairs / elevator</span><span><i class="dot" style="background:#df9a13"></i>Selected</span></p>
+      <p class="muted">Select a node or line to inspect it. In connect mode, select two nodes; change floors between clicks to connect stairs or elevators. Zoom and scroll for precise placement.</p>
+    </section>
+    <aside>
+      <div class="card stack"><h2>Selection</h2><div id="selection">Nothing selected.</div>
+        <div id="nodeEdges"></div>
+        <button id="deleteEdge" disabled>Delete selected connection</button>
+        <button id="deleteNode" disabled>Delete selected node</button>
+      </div>
+      <div class="card stack"><h2>New nodes and connections</h2>
+        <label>Node type <select id="nodeKind"><option value="hallway">Hallway</option><option value="junction">Junction</option><option value="door">Door</option><option value="stairs">Stairs</option><option value="elevator">Elevator</option><option value="landmark">Landmark</option></select></label>
+        <label>Stair/elevator ID <input id="connectorId" type="text" placeholder="e.g. A or E1" style="width:145px"></label>
+        <p class="muted">Use the same connector ID for landings of the same stairway or elevator on each floor.</p>
+        <label>Connection type <select id="edgeKind"><option value="auto">Automatic</option><option value="walk">Walk</option><option value="door">Door</option><option value="ramp">Ramp</option><option value="stairs">Stairs</option><option value="elevator">Elevator</option></select></label>
+        <label>Accessibility <select id="accessibility"><option value="unknown">Unknown</option><option value="accessible">Accessible</option><option value="inaccessible">Inaccessible</option></select></label>
+        <label>Access <select id="access"><option value="unknown">Unknown</option><option value="public">Public</option><option value="restricted">Restricted</option></select></label>
+        <label>Vertical travel seconds <input id="seconds" type="number" min="1" max="600" value="20" style="width:85px"></label>
+        <label><input id="oneWay" type="checkbox"> One way (first to second)</label>
+      </div>
+      <div class="card"><h2>Rooms on this floor</h2><p class="muted">Select a room, then select a door node and assign it. A door also needs a connected path from an entrance.</p>
+        <div id="roomSelection">No room selected.</div><button id="assignRoom" disabled>Assign selected door to room</button>
+        <label style="margin-top:8px"><input id="onlyUnrouted" type="checkbox" checked> Only rooms without an entrance route</label>
+        <div id="roomList"></div>
+      </div>
+      <div class="card"><h2>Using your changes</h2><p>Export and replace <code>src/data/unity-hall.json</code> with the downloaded file. Rebuild the app to include the changes.</p><p class="muted">The editor does not verify walls, doorway access, or accessibility. Check the floor plan before connecting nodes.</p></div>
+    </aside>
+  </main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const ns = 'http://www.w3.org/2000/svg';
+let pkg, floorId, mode = 'select', selectedNode, selectedEdge, selectedRoom, firstNode, zoom = 1, dirty = false;
+let storedDefaults = {};
+const EDGE_INDEX = Symbol('original edge index');
+const clone = value => JSON.parse(JSON.stringify(value));
+
+// Convert between stored compact graph and editable records without losing metadata or edge order.
+function decode(data) {
+  if (!data || data.schemaVersion !== 1 || !Array.isArray(data.floors) || !Array.isArray(data.nodes) || !Array.isArray(data.rooms) || !Array.isArray(data.entrances)) throw new Error('Not a supported indoor building package.');
+  const copy = clone(data);
+  if (!copy.connections) {
+    if (!Array.isArray(copy.edges)) throw new Error('The building has no graph connections.');
+    copy.edges.forEach((edge, index) => { edge[EDGE_INDEX] = index; });
+    storedDefaults = {};
+    return copy;
+  }
+  const nodeDefaults = copy.defaults?.nodes || {}, edgeDefaults = copy.defaults?.connections || {};
+  copy.nodes = copy.nodes.map(([id, lat, lng]) => {
+    if (!copy.nodeDetails?.[id]) throw new Error('Missing metadata for node ' + id);
+    return { ...clone(nodeDefaults), ...copy.nodeDetails[id], id, lat, lng };
+  });
+  const used = new Set();
+  const records = Object.entries(copy.connections).flatMap(([from, links]) => links.map(({ edgeIndex, ...edge }) => {
+    if (edgeIndex !== undefined && (!Number.isSafeInteger(edgeIndex) || edgeIndex < 0 || used.has(edgeIndex))) throw new Error('Invalid connection indices.');
+    if (edgeIndex !== undefined) used.add(edgeIndex);
+    return { index: edgeIndex, edge: { ...clone(edgeDefaults), ...edge, from } };
+  }));
+  records.sort((a, b) => (a.index ?? Number.MAX_SAFE_INTEGER) - (b.index ?? Number.MAX_SAFE_INTEGER));
+  copy.edges = records.map(record => { record.edge[EDGE_INDEX] = record.index; return record.edge; });
+  storedDefaults = clone(copy.defaults || {});
+  delete copy.nodeDetails; delete copy.connections; delete copy.defaults; delete copy.version;
+  return copy;
+}
+function encode(data) {
+  const { nodes, edges, ...building } = data;
+  const nodeDetails = {}, connections = {};
+  const withoutDefaults = (value, defaults) => Object.fromEntries(Object.entries(value).filter(([key, item]) =>
+    !Object.prototype.hasOwnProperty.call(defaults, key) || JSON.stringify(item) !== JSON.stringify(defaults[key])));
+  const points = nodes.map(({ id, lat, lng, ...details }) => { nodeDetails[id] = withoutDefaults(details, storedDefaults.nodes || {}); return [id, lat, lng]; });
+  let nextIndex = Math.max(-1, ...edges.map(edge => edge[EDGE_INDEX] ?? -1)) + 1;
+  edges.forEach(({ from, ...edge }) => {
+    const edgeIndex = edge[EDGE_INDEX] ?? nextIndex++;
+    (connections[from] ||= []).push({ ...withoutDefaults(edge, storedDefaults.connections || {}), edgeIndex });
+  });
+  return { ...building, version: '1.0', ...(Object.keys(storedDefaults).length ? { defaults: storedDefaults } : {}), nodes: points, nodeDetails, connections };
+}
+function format(data) {
+  const properties = Object.entries(data).map(([key, value]) => {
+    const text = key === 'nodes' ? (value.length ? '[\n' + value.map(node => '    [' + node.map(JSON.stringify).join(', ') + ']').join(',\n') + '\n  ]' : '[]') : JSON.stringify(value, null, 2).replace(/\n/g, '\n  ');
+    return '  ' + JSON.stringify(key) + ': ' + text;
+  });
+  return '{\n' + properties.join(',\n') + '\n}\n';
+}
+function prepareExport(data, revision) {
+  const output = encode(data);
+  output.revision = revision;
+  if (output.pressureProfile?.mappingRevision === data.revision)
+    output.pressureProfile = { ...output.pressureProfile, mappingRevision: revision };
+  return output;
+}
+
+// The plan uses geographic top-left, top-right and bottom-left corners; both directions are affine.
+function toGeo(plan, x, y) {
+  const { topLeft: a, topRight: b, bottomLeft: c } = plan.placement;
+  return { lat: a.lat + (b.lat - a.lat) * x / plan.widthPx + (c.lat - a.lat) * y / plan.heightPx,
+    lng: a.lng + (b.lng - a.lng) * x / plan.widthPx + (c.lng - a.lng) * y / plan.heightPx };
+}
+function toPixel(plan, point) {
+  const { topLeft: a, topRight: b, bottomLeft: c } = plan.placement;
+  const u = b.lat - a.lat, v = c.lat - a.lat, w = b.lng - a.lng, z = c.lng - a.lng;
+  const determinant = u * z - v * w, dy = point.lat - a.lat, dx = point.lng - a.lng;
+  if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-20) throw new Error('Invalid plan placement.');
+  return { x: (dy * z - v * dx) / determinant * plan.widthPx, y: (u * dx - dy * w) / determinant * plan.heightPx };
+}
+
+// Match the app's structural entrance-route check, including one-way and room-specific links.
+function hasRoute(room) {
+  const nodes = new Map(pkg.nodes.map(node => [node.id, node]));
+  const doors = new Set(room.doors.filter(id => { const n = nodes.get(id); return n && n.floor === room.floor && (n.kind === 'door' || n.kind === 'entrance'); }));
+  const adjacency = new Map();
+  const add = (from, to, rooms) => { if (!adjacency.has(from)) adjacency.set(from, []); adjacency.get(from).push({ to, rooms }); };
+  for (const edge of pkg.edges) {
+    const from = nodes.get(edge.from), to = nodes.get(edge.to);
+    if (!from || !to || edge.access === 'restricted' || from.access === 'restricted' || to.access === 'restricted') continue;
+    add(edge.from, edge.to, edge.destinationRooms); if (!edge.oneWay) add(edge.to, edge.from, edge.destinationRooms);
+  }
+  const queue = pkg.entrances.flatMap(entrance => nodes.has(entrance.node) && nodes.get(entrance.node).access !== 'restricted' ? [{ id: entrance.node, scoped: false }] : []);
+  const seen = new Set(queue.map(item => item.id + ':0'));
+  for (let i = 0; i < queue.length; i++) {
+    const current = queue[i]; if (doors.has(current.id)) return true;
+    for (const edge of adjacency.get(current.id) || []) {
+      if (edge.rooms ? !edge.rooms.includes(room.id) : current.scoped) continue;
+      const scoped = !!edge.rooms, key = edge.to + ':' + Number(scoped);
+      if (!seen.has(key)) { seen.add(key); queue.push({ id: edge.to, scoped }); }
+    }
+  }
+  return false;
+}
+function currentFloor() { return pkg?.floors.find(floor => floor.id === floorId); }
+function nodeById(id) { return pkg.nodes.find(node => node.id === id); }
+function tell(message) { $('message').textContent = message; }
+function changed(message) { dirty = true; $('dirty').textContent = 'Unsaved changes'; tell(message); render(); }
+function el(name, attrs = {}) { const element = document.createElementNS(ns, name); for (const [key, value] of Object.entries(attrs)) element.setAttribute(key, value); return element; }
+function setMode(next) { mode = next; firstNode = undefined; for (const id of ['selectMode', 'addMode', 'connectMode']) $(id).classList.toggle('active', id === next + 'Mode'); tell(next === 'add' ? 'Click a location on the floor plan to add a node.' : next === 'connect' ? 'Click the first node, then the second node. You can change floors between clicks.' : 'Click a node or connection to inspect it.'); render(); }
+function render() {
+  if (!pkg) return;
+  const floor = currentFloor(), plan = floor?.plan, svg = $('plan'); svg.replaceChildren();
+  if (!plan?.placement || !(plan.widthPx > 0) || !(plan.heightPx > 0)) { tell('This floor needs a placed floor plan before it can be edited.'); return; }
+  svg.setAttribute('viewBox', `0 0 ${plan.widthPx} ${plan.heightPx}`); svg.style.width = `${zoom * 100}%`; svg.style.aspectRatio = `${plan.widthPx} / ${plan.heightPx}`;
+  const image = el('image', { href: `../../assets/floor-plans/${plan.asset}.png`, width: plan.widthPx, height: plan.heightPx }); svg.append(image);
+  image.addEventListener('error', () => tell('Could not load the floor plan image. Keep the editor in tools/indoor-graph-editor and the images in assets/floor-plans.'));
+  const floorNodes = new Map(pkg.nodes.filter(node => node.floor === floorId).map(node => [node.id, node]));
+  pkg.edges.forEach((edge, index) => {
+    const a = floorNodes.get(edge.from), b = floorNodes.get(edge.to); if (!a || !b) return;
+    const p = toPixel(plan, a), q = toPixel(plan, b), attrs = { x1:p.x, y1:p.y, x2:q.x, y2:q.y };
+    svg.append(el('line', { ...attrs, class: 'edge' + (selectedEdge === index ? ' selected' : '') }));
+    const hit = el('line', { ...attrs, class: 'edge-hit' });
+    hit.addEventListener('click', event => { event.stopPropagation(); selectedEdge = index; selectedNode = undefined; render(); }); svg.append(hit);
+  });
+  if ($('showRooms').checked) for (const room of pkg.rooms.filter(room => room.floor === floorId && room.labelPosition)) {
+    const point = toPixel(plan, room.labelPosition), chosen = selectedRoom === room.id;
+    const marker = el('circle', {cx:point.x, cy:point.y, r:chosen ? 8 : 5, fill:chosen ? '#ffba26' : '#fff', stroke:hasRoute(room) ? '#216a7a' : '#a32c41', 'stroke-width':2, style:'cursor:pointer'});
+    const tip = el('title'); tip.textContent = `Room ${room.number}`; marker.append(tip);
+    marker.addEventListener('click', event => { event.stopPropagation(); selectedRoom = room.id; render(); }); svg.append(marker);
+    const text = el('text', {x:point.x + 7, y:point.y - 5}); text.textContent = room.number; svg.append(text);
+  }
+  for (const node of floorNodes.values()) {
+    const point = toPixel(plan, node), color = node.kind === 'door' || node.kind === 'entrance' ? '#a32c41' : node.kind === 'stairs' || node.kind === 'elevator' ? '#7253a3' : '#216a7a';
+    const circle = el('circle', { cx:point.x, cy:point.y, r:5, fill:color, class:'node' + (selectedNode === node.id || firstNode === node.id ? ' selected' : '') });
+    const title = el('title'); title.textContent = `${node.id} (${node.kind})`; circle.append(title); svg.append(circle);
+    const hit = el('circle', { cx:point.x, cy:point.y, r:9, class:'hit' });
+    hit.addEventListener('click', event => { event.stopPropagation(); clickNode(node.id); }); svg.append(hit);
+    if ($('showLabels').checked) { const label = el('text', { x:point.x + 7, y:point.y - 5 }); label.textContent = node.id; svg.append(label); }
+  }
+  const node = nodeById(selectedNode), edge = pkg.edges[selectedEdge];
+  $('selection').textContent = node ? `Node ${node.id} · ${node.kind}${node.connector?.id ? ' (' + node.connector.id + ')' : ''} · ${pkg.floors.find(f => f.id === node.floor)?.label || node.floor}` : edge ? `Connection ${edge.from} → ${edge.to} · ${edge.kind}${edge.oneWay ? ' · one way' : ''} · ${edge.accessibility}` : firstNode ? `First node: ${firstNode}` : 'Nothing selected.';
+  $('deleteEdge').disabled = !edge; $('deleteNode').disabled = !node;
+  const nodeEdges = $('nodeEdges'); nodeEdges.replaceChildren();
+  if (node) pkg.edges.forEach((connection, index) => {
+    if (connection.from !== node.id && connection.to !== node.id) return;
+    const otherId = connection.from === node.id ? connection.to : connection.from, other = nodeById(otherId);
+    const button = document.createElement('button'); button.className = 'room';
+    button.textContent = `${connection.kind} → ${otherId}${other && other.floor !== node.floor ? ' (' + (pkg.floors.find(f => f.id === other.floor)?.label || other.floor) + ')' : ''}`;
+    button.onclick = () => { selectedEdge = index; selectedNode = undefined; render(); }; nodeEdges.append(button);
+  });
+  const room = pkg.rooms.find(r => r.id === selectedRoom); $('roomSelection').textContent = room ? `Selected: ${room.name} (${room.number})${room.unmappedReason ? ' — ' + room.unmappedReason : ''}${!room.labelPosition ? ' (No room location is recorded on the plan.)' : ''}` : 'No room selected.';
+  $('assignRoom').disabled = !(room && node && node.floor === room.floor && (node.kind === 'door' || node.kind === 'entrance'));
+  const roomList = $('roomList'); roomList.replaceChildren();
+  for (const room of pkg.rooms.filter(r => r.floor === floorId).sort((a,b) => a.number.localeCompare(b.number, undefined, {numeric:true}))) {
+    const routed = hasRoute(room); if ($('onlyUnrouted').checked && routed) continue;
+    const button = document.createElement('button'); button.className = 'room' + (selectedRoom === room.id ? ' selected' : '');
+    const name = document.createElement('span'); name.textContent = `Room ${room.number}`;
+    const status = document.createElement('span'); status.className = routed ? 'status-good' : 'status-bad'; status.textContent = routed ? 'Connected' : room.doors.length ? 'No route' : 'No door';
+    button.append(name,status); button.title = room.unmappedReason || room.name; button.onclick = () => {
+      selectedRoom = room.id; render();
+      if (room.labelPosition) {
+        const p = toPixel(plan, room.labelPosition), viewport = $('viewport');
+        viewport.scrollLeft = p.x / plan.widthPx * svg.clientWidth - viewport.clientWidth / 2;
+        viewport.scrollTop = p.y / plan.heightPx * svg.clientHeight - viewport.clientHeight / 2;
+      }
+    }; roomList.append(button);
+  }
+  if (!roomList.childElementCount) roomList.textContent = $('onlyUnrouted').checked ? 'All rooms on this floor have an entrance route.' : 'No rooms on this floor.';
+  $('zoomLabel').textContent = `${Math.round(zoom * 100)}%`;
+}
+function clickNode(id) {
+  if (mode !== 'connect') { selectedNode = id; selectedEdge = undefined; render(); return; }
+  if (!firstNode) { firstNode = id; selectedNode = id; selectedEdge = undefined; tell('Select the second node. Change floors first for a vertical connection.'); render(); return; }
+  const from = nodeById(firstNode), to = nodeById(id);
+  if (!from || !to || from.id === to.id) { tell('Choose a different second node.'); return; }
+  const vertical = from.floor !== to.floor;
+  let kind = $('edgeKind').value;
+  if (kind === 'auto') kind = vertical ? (from.kind === to.kind && ['stairs','elevator'].includes(from.kind) ? from.kind : '') : (from.kind === 'door' || to.kind === 'door' ? 'door' : 'walk');
+  if (!kind || vertical !== ['stairs','elevator'].includes(kind)) { tell('Choose stairs or elevator for different floors, or walk, door, or ramp on the same floor.'); return; }
+  if (vertical && (from.kind !== kind || to.kind !== kind)) { tell('Vertical connections must join matching stairs or elevator nodes.'); return; }
+  if (vertical && (!from.connector?.id || from.connector.id !== to.connector?.id)) { tell('Vertical connections must join landings with the same stair/elevator ID.'); return; }
+  if (pkg.edges.some(edge => (edge.from === from.id && edge.to === to.id || edge.from === to.id && edge.to === from.id) && edge.kind === kind)) { tell('That connection already exists.'); return; }
+  const distance = Math.hypot((from.lat - to.lat) * 111195, (from.lng - to.lng) * 111195 * Math.cos(from.lat * Math.PI / 180));
+  if (!vertical && (distance < .3 || distance > 150)) { tell('Same-floor connections must be between 0.3 and 150 metres long.'); return; }
+  const seconds = Number($('seconds').value); if (vertical && (!Number.isFinite(seconds) || seconds < 1 || seconds > 600)) { tell('Enter a travel time between 1 and 600 seconds.'); return; }
+  const edge = { from:from.id, to:to.id, kind, accessibility:kind === 'stairs' ? 'inaccessible' : $('accessibility').value, access:$('access').value };
+  if (vertical) edge.seconds = seconds;
+  if ($('oneWay').checked) edge.oneWay = true;
+  pkg.edges.push(edge); firstNode = undefined; selectedNode = undefined; selectedEdge = pkg.edges.length - 1; changed(`Connected ${from.id} to ${to.id}.`);
+}
+function addNode(event) {
+  if (!pkg || mode !== 'add' || !currentFloor()?.plan?.placement) return;
+  const svg = $('plan'), point = svg.createSVGPoint(); point.x = event.clientX; point.y = event.clientY;
+  const local = point.matrixTransform(svg.getScreenCTM().inverse()), plan = currentFloor().plan;
+  if (local.x < 0 || local.y < 0 || local.x > plan.widthPx || local.y > plan.heightPx) return;
+  const kind = $('nodeKind').value, prefix = `${floorId}-${kind}`, ids = new Set(pkg.nodes.map(node => node.id)); let i = 1; while (ids.has(`${prefix}-${i}`)) i++;
+  const node = { id:`${prefix}-${i}`, floor:floorId, kind, ...toGeo(plan,local.x,local.y), access:$('access').value };
+  if (kind === 'stairs' || kind === 'elevator') {
+    const id = $('connectorId').value.trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(id)) { tell('Enter a stair/elevator ID using letters, numbers, dots, dashes or underscores.'); return; }
+    if (pkg.nodes.some(other => other.connector?.id === id && other.kind !== kind)) { tell('That connector ID already belongs to a different type of connector.'); return; }
+    if (pkg.nodes.some(other => other.connector?.id === id && other.floor === floorId)) { tell('That connector already has a landing on this floor.'); return; }
+    node.connector = { id };
+  }
+  pkg.nodes.push(node); selectedNode = node.id; selectedEdge = undefined; changed(`Added ${node.id}. Connect it to the graph.`);
+}
+$('file').addEventListener('change', async event => {
+  const file = event.target.files[0]; if (!file) return;
+  if (dirty && !confirm('Discard unsaved changes and open another file?')) { event.target.value = ''; return; }
+  try {
+    const data = decode(JSON.parse(await file.text()));
+    if (!data.floors.length || !data.floors.every(f => typeof f.id === 'string')) throw new Error('The package has no valid floors.');
+    pkg = data; floorId = pkg.floors[0].id; selectedNode = selectedEdge = selectedRoom = firstNode = undefined; dirty = false; $('dirty').textContent = '';
+    $('floor').replaceChildren(...pkg.floors.map(floor => { const option = document.createElement('option'); option.value = floor.id; option.textContent = floor.label; return option; }));
+    $('floor').disabled = $('export').disabled = false; tell(`Opened ${pkg.name}. Choose a floor and an editing mode.`); render();
+  } catch (error) { tell('Could not open file: ' + error.message); }
+});
+$('floor').addEventListener('change', event => { floorId = event.target.value; selectedNode = selectedEdge = selectedRoom = undefined; render(); });
+$('selectMode').onclick = () => setMode('select'); $('addMode').onclick = () => setMode('add'); $('connectMode').onclick = () => setMode('connect');
+$('plan').addEventListener('click', addNode);
+$('zoomIn').onclick = () => { zoom = Math.min(4, zoom * 1.25); render(); }; $('zoomOut').onclick = () => { zoom = Math.max(.5, zoom / 1.25); render(); };
+$('showLabels').onchange = render; $('showRooms').onchange = render; $('onlyUnrouted').onchange = render;
+$('deleteEdge').onclick = () => { if (selectedEdge === undefined) return; const edge = pkg.edges[selectedEdge]; if (!confirm(`Delete connection ${edge.from} to ${edge.to}?`)) return; pkg.edges.splice(selectedEdge,1); selectedEdge = undefined; changed('Connection deleted.'); };
+$('deleteNode').onclick = () => {
+  const node = nodeById(selectedNode); if (!node) return;
+  if (pkg.entrances.some(entrance => entrance.node === node.id)) { tell('This node is a building entrance and cannot be deleted here.'); return; }
+  const edgeCount = pkg.edges.filter(edge => edge.from === node.id || edge.to === node.id).length;
+  const affected = pkg.rooms.filter(room => room.doors.includes(node.id));
+  if (!confirm(`Delete ${node.id}, its ${edgeCount} connection(s), and remove it from ${affected.length} room(s)?`)) return;
+  pkg.edges = pkg.edges.filter(edge => edge.from !== node.id && edge.to !== node.id); pkg.nodes = pkg.nodes.filter(item => item.id !== node.id);
+  for (const room of affected) room.doors = room.doors.filter(id => id !== node.id);
+  if (firstNode === node.id) firstNode = undefined; selectedNode = undefined; changed('Node and its connections deleted.');
+};
+$('assignRoom').onclick = () => {
+  const room = pkg.rooms.find(item => item.id === selectedRoom), node = nodeById(selectedNode);
+  if (!room || !node || node.floor !== room.floor || !['door','entrance'].includes(node.kind)) return;
+  if (!room.doors.includes(node.id)) room.doors.push(node.id);
+  delete room.unmappedReason; changed(`Assigned ${node.id} to Room ${room.number}. Connect the door to an entrance route if needed.`);
+};
+$('export').onclick = () => {
+  if (!pkg) return;
+  const revision = prompt('Enter a new revision for this graph (needed so saved routes do not use old connection indices):', `${pkg.revision}-edited`);
+  if (!revision || !revision.trim() || revision.trim() === pkg.revision) { tell('Export canceled. Enter a revision different from the current revision.'); return; }
+  const exported = prepareExport(pkg, revision.trim());
+  const link = document.createElement('a'), url = URL.createObjectURL(new Blob([format(exported)], {type:'application/json'}));
+  link.href = url; link.download = `${pkg.buildingId}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  pkg.revision = exported.revision; pkg.pressureProfile = exported.pressureProfile; dirty = false; $('dirty').textContent = ''; tell('Exported JSON. Replace the building file in src/data and rebuild the app.');
+};
+window.addEventListener('beforeunload', event => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
+</script>
+</body>
+</html>

@@ -1,4 +1,3 @@
-import Constants, { ExecutionEnvironment } from "expo-constants";
 import { DeviceMotion, Pedometer, type DeviceMotionMeasurement } from "expo-sensors";
 import { useEffect, useRef, useState } from "react";
 import { AppState, Platform, Share } from "react-native";
@@ -9,21 +8,25 @@ import {
 import type { IndoorRouteOptions } from "../indoor/indoor-routing";
 import { automationRecording, recordAutomation } from "../indoor/automation-session";
 import { joinStepSession, type StepJoin } from "../indoor/step-session";
+import { isFreshGpsFix, subscribeRawFixes, type RawFix } from "../indoor/raw-location";
+import { createAdaptiveStride } from "../indoor/adaptive-stride";
 
 const radiansToDegrees = 180 / Math.PI;
 const now = () => performance.now();
 // Expo SDK 58 on iOS starts device motion in the magnetic-north frame when the device offers it,
 // otherwise in the corrected arbitrary frame. The frame in use is not reported to JavaScript.
-const ATTITUDE_FRAME = "ios: xMagneticNorthZVertical if available, else xArbitraryCorrectedZVertical (not reported)";
+const ATTITUDE_FRAME = Platform.OS === "android" ? "android: rotation vector" :
+  "ios: xMagneticNorthZVertical if available, else xArbitraryCorrectedZVertical (not reported)";
 
 export function motionEvent(reading: DeviceMotionMeasurement, at = now()): MotionSample {
   const { rotation, acceleration, accelerationIncludingGravity: total, rotationRate } = reading;
   // Expo reports gravity only inside accelerationIncludingGravity. On iOS, rotationRate alpha, beta and gamma are the
-  // device z, y and x rates in degrees per second. The vertical component is diagnostic only.
+  // device z, y and x rates in degrees per second. Android reports x, y and z instead.
   const gravity = acceleration && total ? [total.x - acceleration.x, total.y - acceleration.y, total.z - acceleration.z] : undefined;
   const magnitude = gravity ? Math.hypot(gravity[0], gravity[1], gravity[2]) : 0;
   const verticalRate = rotationRate && gravity && magnitude > 0
-    ? (rotationRate.gamma * gravity[0] + rotationRate.beta * gravity[1] + rotationRate.alpha * gravity[2]) / magnitude : undefined;
+    ? ((Platform.OS === "android" ? rotationRate.alpha : rotationRate.gamma) * gravity[0] + rotationRate.beta * gravity[1] +
+      (Platform.OS === "android" ? rotationRate.gamma : rotationRate.alpha) * gravity[2]) / magnitude : undefined;
   return {
     type: "motion", at, sensorAt: rotation?.timestamp * 1000, yaw: -rotation?.alpha * radiansToDegrees,
     pitch: rotation?.beta * radiansToDegrees, roll: rotation?.gamma * radiansToDegrees, orientation: reading.orientation,
@@ -40,10 +43,11 @@ export function motionEvent(reading: DeviceMotionMeasurement, at = now()): Motio
 export function useIndoorPositioning(input: {
   active: boolean; suspended?: boolean; graph?: PositionGraph; anchor?: PositionAnchor; anchorKey: string; anchorReason?: string;
   inactiveReason?: string; frameKey: string; buildingId: string;
-  policy: Pick<IndoorRouteOptions, "mode" | "allowUnverified">; stepMeters: number;
+  policy: Pick<IndoorRouteOptions, "mode" | "allowUnverified">; stepMeters: number; adaptiveStep?: boolean;
 }) {
   const { active, suspended = false, graph, anchor, anchorKey, anchorReason, inactiveReason, frameKey, buildingId, policy,
-    stepMeters } = input;
+    stepMeters, adaptiveStep = false } = input;
+  const stride = useRef(createAdaptiveStride(stepMeters));
   const state = useRef(initialPosition());
   const [published, setPublished] = useState<{ key: string; state: PositionState }>();
   const applied = useRef<string | undefined>(undefined);
@@ -57,8 +61,8 @@ export function useIndoorPositioning(input: {
   const updateTraceInfo = () => setTraceInfo({ recording: recording.current,
     count: trace.current?.entries.length ?? 0, limited: trace.current?.limited ?? false });
   const key = JSON.stringify([frameKey, anchorKey]);
-  const live = useRef({ graph, anchor, key, anchorReason, inactiveReason, policy, stepMeters, suspended });
-  live.current = { graph, anchor, key, anchorReason, inactiveReason, policy, stepMeters, suspended };
+  const live = useRef({ graph, anchor, key, anchorReason, inactiveReason, policy, stepMeters, adaptiveStep, suspended });
+  live.current = { graph, anchor, key, anchorReason, inactiveReason, policy, stepMeters, adaptiveStep, suspended };
   const session = useRef<{ applyAnchor: () => void; suspend: () => void } | undefined>(undefined);
   const ready = !!graph && !!anchor;
 
@@ -70,7 +74,7 @@ export function useIndoorPositioning(input: {
     let timer: ReturnType<typeof setInterval> | undefined;
     let stopReason: string | undefined;
     const isCurrent = () => !cancelled && AppState.currentState === "active";
-    const config = () => ({ ...POSITIONING, stepMeters: live.current.stepMeters });
+    const config = () => ({ ...POSITIONING, stepMeters: live.current.adaptiveStep ? stride.current.value() : live.current.stepMeters });
     const put = (event: PositionEvent) => {
       const { graph: current, key: currentKey, policy: currentPolicy } = live.current;
       if (!current) return;
@@ -107,11 +111,12 @@ export function useIndoorPositioning(input: {
     const applyAnchor = () => {
       const { anchor: next, key: nextKey, graph: current, anchorReason: reason } = live.current;
       if (cancelled || live.current.suspended || !next || !current || applied.current === nextKey) return;
+      if (anchoredGraph.current !== current) stride.current.reset();
       const currentTrace = trace.current;
       if (recording.current && currentTrace && (currentTrace.revision !== current.revision ||
           currentTrace.policy.mode !== live.current.policy.mode ||
           currentTrace.policy.allowUnverified !== live.current.policy.allowUnverified ||
-          currentTrace.config.stepMeters !== live.current.stepMeters)) {
+          currentTrace.config.stepMeters !== config().stepMeters)) {
         recording.current = false;
         updateTraceInfo();
       }
@@ -125,6 +130,8 @@ export function useIndoorPositioning(input: {
       cancelled = true;
       motion?.remove();
       steps?.leave(stopReason ?? live.current.inactiveReason ?? "positioning inactive");
+      unsubscribeLocation();
+      stride.current.reset();
       if (timer) clearInterval(timer);
       lifecycle.remove();
       if (session.current?.applyAnchor === applyAnchor) session.current = undefined;
@@ -138,11 +145,29 @@ export function useIndoorPositioning(input: {
     });
     const suspend = () => {
       if (cancelled || state.current.status === "paused") return;
+      stride.current.reset();
       recordAutomation("motion-session", { source: "indoor", phase: "suspended", key: live.current.key,
         reason: live.current.inactiveReason ?? "vertical transition", counter: state.current.total });
       put({ type: "suspend", at: now() });
     };
     session.current = { applyAnchor, suspend };
+    let previousFix: RawFix | undefined;
+    const unsubscribeLocation = subscribeRawFixes(fix => {
+      if (!isCurrent() || live.current.suspended) return;
+      const wallNow = Date.now();
+      // The live map watch supplies the original, unsmoothed fix. Do not apply cached, old, future or repeated fixes.
+      if (!isFreshGpsFix(fix, wallNow) || wallNow - fix.timestamp >= 1500 ||
+          (previousFix && (fix.timestamp <= previousFix.timestamp ||
+            (fix.latitude === previousFix.latitude && fix.longitude === previousFix.longitude)))) return;
+      previousFix = fix;
+      if (live.current.adaptiveStep) {
+        const before = stride.current.value();
+        const after = stride.current.addFix(fix);
+        if (recording.current && after !== before) { recording.current = false; updateTraceInfo(); }
+      }
+      if (fix.accuracy === null) return;
+      put({ type: "location", at: now(), point: { lat: fix.latitude, lng: fix.longitude }, accuracyMeters: fix.accuracy });
+    });
     if (live.current.suspended) suspend();
     applyAnchor();
     setSensor("starting");
@@ -153,9 +178,7 @@ export function useIndoorPositioning(input: {
       put({ type: "unavailable", at: now() });
     };
     const subscribe = async () => {
-      // Existing native builds do not have the motion permissions used by this experiment.
-      if (Platform.OS !== "ios" || Constants.executionEnvironment !== ExecutionEnvironment.StoreClient ||
-          !(await Pedometer.isAvailableAsync()) || !(await DeviceMotion.isAvailableAsync())) {
+      if (!(await Pedometer.isAvailableAsync()) || !(await DeviceMotion.isAvailableAsync())) {
         unavailable("unavailable");
         return;
       }
@@ -173,7 +196,13 @@ export function useIndoorPositioning(input: {
       // Joins the native step session shared with outdoor entrance detection. When the outdoor session is still
       // open (the hand-off grace period), its last delivered total is the baseline, so the counter is not restarted
       // and steps walked during the hand-off are counted once. Indoor-only starts open a fresh session.
-      steps = joinStepSession(({ total, at }) => { if (isCurrent()) put({ type: "steps", at, total }); });
+      steps = joinStepSession(({ total, at }) => {
+        if (!isCurrent()) return;
+        if (!live.current.suspended && live.current.adaptiveStep && steps) {
+          stride.current.addSteps({ total, at: Date.now(), session: steps.session });
+        }
+        put({ type: "steps", at, total });
+      });
       stepSource.current = { session: steps.session, joined: !!steps.joined };
       put({ type: "subscribed", at: subscribedAt, ...(steps.joined ? { joined: steps.joined } : {}) });
       motion = DeviceMotion.addListener(reading => {
@@ -207,7 +236,8 @@ export function useIndoorPositioning(input: {
   const start = () => {
     if (recording.current || !graph) return;
     trace.current = { format: "mapqp-position-trace-1", buildingId, revision: graph.revision,
-      policy, destinationRoom: graph.destinationRoom, config: { ...POSITIONING, stepMeters }, limited: false,
+      policy, destinationRoom: graph.destinationRoom, config: { ...POSITIONING,
+        stepMeters: adaptiveStep ? stride.current.value() : stepMeters }, limited: false,
       initial: state.current, entries: [] };
     recording.current = true;
     updateTraceInfo();

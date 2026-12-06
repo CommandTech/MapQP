@@ -12,7 +12,7 @@ export type PressureProfile = {
 export const FLOOR_DETECTION = {
   baselineMs: 8000, baselineWindowMs: 12000, baselineSpread: .08, stableRate: .012,
   trendWindowMs: 2200, minTrendMs: 1000, medianMs: 650, smoothingMs: 450,
-  movementHpa: .25, movementRate: .025, sustainMs: 2000,
+  movementHpa: .25, movementRate: .012, sustainMs: 2000,
   settlingMs: 6000, plateauSpread: .08, fitHpa: .16, leadHpa: .08,
   withdrawHpa: .21, resumeHpa: .10, returnHpa: .10, driftHpa: .18, driftMs: 4000,
   staleMs: 3000, lateMs: 1500, anchorMaxAgeMs: 15 * 60 * 1000, tripMaxAgeMs: 3 * 60 * 1000,
@@ -21,7 +21,7 @@ export const FLOOR_DETECTION = {
 type Config = { [K in keyof typeof FLOOR_DETECTION]: number };
 export type FloorContext = "elevator" | "stairs" | "ordinary";
 export type FloorEvent =
-  | { type: "anchor"; floorId: string; at: number }
+  | { type: "anchor"; floorId: string; at: number; pressure?: number; pressureAt?: number }
   | { type: "pressure"; pressure: number; sensorAt: number; at: number; relativeAltitude?: number }
   | { type: "context"; context: FloorContext; at: number }
   // "pause" ends a sensor subscription; "resume" starts the next one without a new floor confirmation.
@@ -33,12 +33,19 @@ export type FloorState = {
   anchorFloor?: string;
   anchoredAt?: number;
   baseline?: { pressure: number; at: number };
+  // The first fresh reading can be on a different floor from the entrance reference. Use it only
+  // to detect subsequent movement; absolute floor matching always uses baseline.
+  movementBaseline?: number;
   context: FloorContext;
   samples: Sample[];
   estimatedFloor?: string;
+  // Provisional map display only; unlike estimatedFloor this can change during vertical movement.
+  displayFloor?: string;
   candidates: { floorId: string; residualHpa: number }[];
   relativeHeight?: number;
   tripAt?: number;
+  lastSettledAt?: number;
+  lastMovementAt?: number;
   suggestedAtPressure?: number;
   trend?: { sign: number; at: number };
   stableSince?: number;
@@ -89,7 +96,7 @@ const spread = (values: number[]) => Math.abs(delta(quantile(values, .9), quanti
 const median = (values: number[]) => quantile(values, .5);
 
 function unavailable(state: FloorState, reason: string): FloorState {
-  return { ...state, status: "unavailable", reason, estimatedFloor: undefined, candidates: [], trend: undefined };
+  return { ...state, status: "unavailable", reason, estimatedFloor: undefined, displayFloor: undefined, candidates: [], trend: undefined };
 }
 
 function reject(state: FloorState, reason: string): FloorState {
@@ -117,34 +124,41 @@ function evaluate(profile: PressureProfile, state: FloorState, sample: Sample, c
       return { ...state, reason: "pressure has not stabilized at the confirmed floor" };
     }
     return { ...state, status: "ready", reason: "baseline established", baseline: { pressure: median(values), at: sample.at },
+      movementBaseline: median(values), displayFloor: state.anchorFloor,
       samples: [sample], stats: { ...state.stats, baselines: state.stats.baselines + 1 } };
   }
+
+  if (sample.at - baseline.at >= config.anchorMaxAgeMs) return unavailable(state, "baseline expired; confirm your floor");
 
   const past = state.samples.find(value => sample.at - value.at <= config.trendWindowMs)!;
   const elapsed = sample.at - past.at;
   const rate = elapsed >= config.minTrendMs ? delta(past.filtered, sample.filtered) / (elapsed / 1000) : 0;
   const observed = delta(baseline.pressure, sample.filtered);
+  const fresh = state.samples.filter(value => value.at > (state.anchoredAt ?? sample.at));
+  const movementBaseline = state.movementBaseline ?? (fresh.length >= 3 ? median(fresh.slice(0, 3).map(value => value.pressure)) : undefined);
+  const movement = delta(movementBaseline ?? sample.filtered, sample.filtered);
   const risingOrFalling = Math.abs(rate) >= config.movementRate;
   const trend = risingOrFalling ? state.trend?.sign === Math.sign(rate) ? state.trend :
     { sign: Math.sign(rate), at: sample.at } : undefined;
-  state = { ...state, trend, relativeHeight: config.metersPerHpa * observed };
+  state = { ...state, trend, movementBaseline, relativeHeight: config.metersPerHpa * observed,
+    ...(state.tripAt !== undefined && risingOrFalling ? { lastMovementAt: sample.at } : {}) };
 
   if (state.tripAt === undefined) {
-    if (sample.at - baseline.at >= config.anchorMaxAgeMs) return unavailable(state, "baseline expired; confirm your floor");
-    if (trend && Math.sign(observed) === trend.sign && Math.abs(observed) >= config.movementHpa &&
+    if (trend && Math.sign(movement) === trend.sign && Math.abs(movement) >= config.movementHpa &&
         sample.at - trend.at >= config.sustainMs) {
       return { ...state, status: "moving", reason: state.context === "ordinary" ? "unexpected vertical movement" : "vertical movement",
         tripAt: sample.at, stableSince: undefined, driftSince: undefined,
         stats: { ...state.stats, movements: state.stats.movements + 1 } };
     }
-    const drifting = !trend && elapsed >= config.minTrendMs && Math.abs(observed) >= config.driftHpa;
+    const drifting = !trend && elapsed >= config.minTrendMs && Math.abs(movement) >= config.driftHpa;
     const driftSince = drifting ? state.driftSince ?? sample.at : undefined;
     return driftSince !== undefined && sample.at - driftSince >= config.driftMs
       ? unavailable(state, "slow pressure change; confirm your floor")
       : { ...state, driftSince, reason: drifting ? "pressure drifting" : "monitoring from confirmed floor" };
   }
 
-  if (sample.at - state.tripAt >= config.tripMaxAgeMs) return unavailable(state, "transition did not settle; confirm your floor");
+  if (sample.at - Math.max(state.lastSettledAt ?? state.tripAt, state.lastMovementAt ?? state.tripAt) >= config.tripMaxAgeMs)
+    return unavailable(state, "transition did not settle; confirm your floor");
   const candidates = compare(profile, state.anchorFloor!, observed);
   const chosen = candidates.find(candidate => candidate.floorId === state.estimatedFloor);
   const [best, next] = candidates;
@@ -177,15 +191,16 @@ function evaluate(profile: PressureProfile, state: FloorState, sample: Sample, c
   }
   if (Math.abs(observed) <= config.returnHpa) {
     return { ...state, status: "ready", reason: "returned to starting-floor pressure", tripAt: undefined,
-      stableSince: undefined, candidates: [], estimatedFloor: undefined, suggestedAtPressure: undefined };
+      stableSince: undefined, lastSettledAt: undefined, lastMovementAt: undefined, movementBaseline: sample.filtered,
+      candidates: [], estimatedFloor: undefined, suggestedAtPressure: undefined };
   }
-  if (chosen) return { ...state, status: "possible", stableSince, candidates };
+  if (chosen) return { ...state, status: "possible", stableSince, candidates, lastSettledAt: sample.at };
   if (best.floorId === state.anchorFloor || best.residualHpa > config.fitHpa ||
       next.residualHpa - best.residualHpa < config.leadHpa) {
     return { ...state, status: "settling", reason: "plateau is between or outside known floors", stableSince, candidates };
   }
   return { ...state, status: "possible", reason: "pressure matches a possible floor; verify after exiting",
-    stableSince, candidates, estimatedFloor: best.floorId, suggestedAtPressure: sample.filtered,
+    stableSince, candidates, estimatedFloor: best.floorId, suggestedAtPressure: sample.filtered, lastSettledAt: sample.at,
     stats: { ...state.stats, suggestions: state.stats.suggestions + 1 } };
 }
 
@@ -195,8 +210,15 @@ export function updateFloorDetection(profile: PressureProfile, state: FloorState
   state = { ...state, lastEventAt: event.at };
   if (event.type === "anchor") {
     if (!profile.floors.some(floor => floor.floorId === event.floorId)) return unavailable(state, "floor is not in the profile");
-    return { ...initialFloorState(), status: "measuring", reason: "measuring the confirmed floor", anchorFloor: event.floorId,
-      anchoredAt: event.at, lastEventAt: event.at, context: state.context, stats: state.stats,
+    const pressure = event.pressure;
+    const knownPressure = pressure !== undefined && Number.isFinite(pressure) && pressure >= 800 && pressure <= 1100;
+    const pressureAt = event.pressureAt !== undefined && Number.isFinite(event.pressureAt) && event.pressureAt <= event.at
+      ? event.pressureAt : event.at;
+    return { ...initialFloorState(), status: knownPressure ? "ready" : "measuring",
+      reason: knownPressure ? "entrance baseline established" : "measuring the confirmed floor", anchorFloor: event.floorId,
+      ...(knownPressure ? { baseline: { pressure, at: pressureAt }, samples: [{ pressure, filtered: pressure, at: pressureAt }] } : {}),
+      anchoredAt: event.at, lastEventAt: event.at, context: state.context,
+      stats: knownPressure ? { ...state.stats, baselines: state.stats.baselines + 1 } : state.stats,
       lastSensorAt: state.lastSensorAt, deliveryOffset: state.deliveryOffset };
   }
   if (event.type === "pause") {
@@ -246,15 +268,35 @@ export function updateFloorDetection(profile: PressureProfile, state: FloorState
     }
     state = { ...state, gaps };
   }
-  const previous = state.samples.at(-1);
-  const window = state.samples.filter(value => event.at - value.at <= config.baselineWindowMs).slice(1 - config.maxSamples);
+  // A supplied entrance reference may be old and on another floor. It is not a fresh sensor sample and
+  // must not be blended into the first reading or interpreted as movement while the monitor was inactive.
+  const previous = state.lastPressureAt === undefined ? undefined : state.samples.at(-1);
+  const window = state.lastPressureAt === undefined ? [] :
+    state.samples.filter(value => event.at - value.at <= config.baselineWindowMs).slice(1 - config.maxSamples);
   const recent = window.filter(value => event.at - value.at <= config.medianMs).map(value => value.pressure);
   const center = median([...recent, event.pressure]);
   const weight = previous ? 1 - Math.exp(-(event.at - previous.at) / config.smoothingMs) : 1;
   const sample = { at: event.at, pressure: event.pressure, filtered: previous ? previous.filtered + weight * (center - previous.filtered) : center };
-  return evaluate(profile, { ...state, samples: [...window, sample], lastPressureAt: event.at, lastPressure: event.pressure,
+  const next = evaluate(profile, { ...state, samples: [...window, sample], lastPressureAt: event.at, lastPressure: event.pressure,
     lastRelativeAltitude: Number.isFinite(event.relativeAltitude) ? event.relativeAltitude : undefined,
     lastSensorAt: event.sensorAt, deliveryOffset: Math.min(state.deliveryOffset ?? offset, offset) }, sample, config);
+  if (next.status === "unavailable" || !next.baseline || !next.anchorFloor) return next;
+  // Keep the last displayed floor while between floors. An unambiguous match can update the map even when
+  // the user doesn't stop at an intermediate floor; it must never serve as a confirmed route position.
+  // When a monitor begins after the entrance, the first fresh samples may already be on a different floor.
+  // Wait for a stable short window to seed the display without treating that offset as observed movement.
+  let pressure = sample.filtered;
+  if (state.tripAt === undefined && next.tripAt === undefined) {
+    const fresh = next.samples.filter(value => value.at > (next.anchoredAt ?? sample.at) && sample.at - value.at <= 3000);
+    if (fresh.length < 3 || sample.at - fresh[0].at < 1900 || spread(fresh.map(value => value.pressure)) > config.plateauSpread)
+      return next;
+    pressure = median(fresh.map(value => value.pressure));
+  }
+  const [best, second] = compare(profile, next.anchorFloor, delta(next.baseline.pressure, pressure));
+  if (best && best.residualHpa <= config.fitHpa && (!second || second.residualHpa - best.residualHpa >= config.leadHpa)) {
+    return { ...next, displayFloor: best.floorId };
+  }
+  return next;
 }
 
 export type FloorTrace = {

@@ -159,14 +159,13 @@ export default function JourneyPanel({ journey: controller, hasLocation, bounded
     lines.push("Your route preferences changed after this journey was planned. The journey still uses the preferences it was planned with.");
     actions.push(button("Recalculate with new preferences", controller.recalculate), button("Keep this journey", controller.keepPolicy));
   }
-  // Field testing is development-only; the production build must not contain its controls.
-  if (__DEV__ && collapsible && !expanded && nextCheckpoint) {
+  if (collapsible && !expanded && nextCheckpoint) {
     actions.push(button("Mark checkpoint", () => automationTrace.annotate("checkpoint"), false,
       "Adds a timestamp to the recording.", `Mark next checkpoint, ${nextCheckpoint.label}`));
   }
 
   const trace = detection.trace;
-  const SensorStrip = __DEV__ && diagnosticsOpen ? loadPrivateIndoorData().SensorStrip : undefined;
+  const SensorStrip = diagnosticsOpen ? loadPrivateIndoorData().SensorStrip : undefined;
   const diagnostics = detection.active && <View style={styles.diagnostics}>
     {button(diagnosticsOpen ? "Hide entry detection details" : "Show entry detection details (development)", () => setDiagnosticsOpen(!diagnosticsOpen))}
     {trace.recording && <Text accessibilityRole="alert" style={[text, { fontWeight: "700" }]}>

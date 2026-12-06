@@ -15,6 +15,7 @@ import { NavigationSpeech, initialSpeechStages, type StepSpeechStage } from "./n
 import { fieldGpsWatch, recordAutomation } from "../indoor/automation-session";
 import { syncBackgroundNavigation, stopBackgroundNavigation, getSavedBackgroundRoute } from "./background-navigation";
 import { addNavigationExitListener, consumeNavigationExit } from "../../modules/navigation-notification";
+import { addLocationSample, createLocationFilterState, expireLocationSamples, LOCATION_SAMPLE_MAX_AGE_MS } from "./location-filter";
 
 export type Point = {
   latitude: number;
@@ -54,14 +55,6 @@ export type Coordinates = {
   timestamp: number;
 };
 
-type KalmanState = {
-  lat: number;
-  lng: number;
-  variance: number;
-  timestamp: number;
-  consecutiveOutliers: number;
-};
-
 export type DirectionStep = {
   instruction: string;
   pointIndex: number;
@@ -91,7 +84,6 @@ type RouteCandidate = WalkingRoute & {
   destination: Point;
 };
 
-const BASE_MAX_SAMPLE_AGE_MS = 20_000;
 const OFF_ROUTE_THRESHOLD_METERS = 15;
 const CAMPUS_CENTER = { latitude: 42.2744, longitude: -71.8075 };
 const LAST_LOCATION_STORAGE_KEY = "wpi_map_last_location";
@@ -257,34 +249,6 @@ function isUserOffRoute(userLat: number, userLng: number, geometry: [number, num
   return Math.min(...geometry.map(([lat, lng]) => getDistanceFromLatLonInMeters(userLat, userLng, lat, lng))) > OFF_ROUTE_THRESHOLD_METERS;
 }
 
-function processAdvancedCoordinates(incomingSample: Coordinates, previousStateRef: React.MutableRefObject<KalmanState | null>): Coordinates | null {
-  const accuracy = Math.max(incomingSample.accuracy || 2, 2);
-  if (accuracy > 20 && !previousStateRef.current) return null;
-  if (!previousStateRef.current) {
-    previousStateRef.current = { lat: incomingSample.latitude, lng: incomingSample.longitude, variance: accuracy ** 2, timestamp: incomingSample.timestamp, consecutiveOutliers: 0 };
-    return incomingSample;
-  }
-  const previous = previousStateRef.current;
-  const dt = Math.max(0.1, (incomingSample.timestamp - previous.timestamp) / 1000);
-  if (dt > BASE_MAX_SAMPLE_AGE_MS / 1000) {
-    previousStateRef.current = { lat: incomingSample.latitude, lng: incomingSample.longitude, variance: accuracy ** 2, timestamp: incomingSample.timestamp, consecutiveOutliers: 0 };
-    return incomingSample;
-  }
-  const distanceMoved = getDistanceFromLatLonInMeters(previous.lat, previous.lng, incomingSample.latitude, incomingSample.longitude);
-  if (distanceMoved / dt > 6.5 && distanceMoved > 15 && accuracy > 8) {
-    previous.consecutiveOutliers += 1;
-    if (previous.consecutiveOutliers < 3) return { ...incomingSample, latitude: previous.lat, longitude: previous.lng, accuracy: Math.sqrt(previous.variance) };
-  }
-  previous.consecutiveOutliers = 0;
-  const predictedVariance = previous.variance + (1.5 * dt) ** 2;
-  const gain = predictedVariance / (predictedVariance + accuracy ** 2);
-  const latitude = previous.lat + gain * (incomingSample.latitude - previous.lat);
-  const longitude = previous.lng + gain * (incomingSample.longitude - previous.lng);
-  const variance = (1 - gain) * predictedVariance;
-  previousStateRef.current = { lat: latitude, lng: longitude, variance, timestamp: incomingSample.timestamp, consecutiveOutliers: 0 };
-  return { ...incomingSample, latitude, longitude, accuracy: Math.max(2, Math.min(Math.sqrt(variance), 2)) };
-}
-
 function fastestRoute(routes: RouteCandidate[]): RouteCandidate {
   return routes.reduce((fastest, candidate) => (candidate.routingCost ?? candidate.distance) < (fastest.routingCost ?? fastest.distance) ? candidate : fastest);
 }
@@ -308,7 +272,7 @@ export function useMapNavigation(buildings: Building[], options: {
   const speechRef = useRef<NavigationSpeech | null>(null);
   if (!speechRef.current) speechRef.current = new NavigationSpeech(Speech, (text) => {
     setPoliteAnnouncement((previous) => ({ text, revision: previous.revision + 1 }));
-  }, typeof __DEV__ !== "undefined" && __DEV__ && rawFixRef.current ?
+  }, rawFixRef.current ?
     event => recordAutomation("speech-lifecycle", { source: "outdoor", ...event }) : undefined);
   const navigationSpeech = speechRef.current;
   const audioMutedRef = useRef(false);
@@ -360,7 +324,7 @@ export function useMapNavigation(buildings: Building[], options: {
     return navigationSpeech.setListening(listening);
   }, [navigationSpeech]);
 
-  const kalmanStateRef = useRef<KalmanState | null>(null);
+  const locationFilterRef = useRef(createLocationFilterState<Coordinates>());
   const initialLocationSet = useRef(false);
   const spokenStagesRef = useRef<Record<number, StepSpeechStage>>({});
   const orientationPromptRef = useRef<OrientationPrompt | null>(null);
@@ -677,7 +641,70 @@ export function useMapNavigation(buildings: Building[], options: {
   useEffect(() => {
     let subscription: Location.LocationSubscription | null = null;
     let isMounted = true;
-    if (!trackingEnabled) return;
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+    if (!trackingEnabled) {
+      locationFilterRef.current = createLocationFilterState<Coordinates>();
+      motionFixRef.current = null;
+      motionHeadingRef.current = undefined;
+      setCoordinates(null);
+      return;
+    }
+    // Re-evaluate whenever a sample expires, even if the phone stops reporting fixes.
+    const scheduleExpiry = () => {
+      if (expiryTimer) clearTimeout(expiryTimer);
+      const oldest = locationFilterRef.current.samples[0];
+      if (!oldest) return;
+      expiryTimer = setTimeout(() => {
+        if (!isMounted) return;
+        const result = expireLocationSamples(locationFilterRef.current, Date.now());
+        locationFilterRef.current = result.state;
+        if (motionFixRef.current && Date.now() - motionFixRef.current.timestamp >= LOCATION_SAMPLE_MAX_AGE_MS) {
+          motionFixRef.current = null;
+          motionHeadingRef.current = undefined;
+        }
+        if (result.coordinates) displayLocation(result.coordinates, false);
+        else setCoordinates(null);
+        scheduleExpiry();
+      }, Math.max(0, oldest.timestamp + LOCATION_SAMPLE_MAX_AGE_MS - Date.now()));
+    };
+    const displayLocation = (processed: Coordinates, isNewFix: boolean) => {
+      let displayLat = processed.latitude;
+      let displayLng = processed.longitude;
+      let newRouteIndex = currentRouteIndexRef.current;
+      if (routeGeometryRef.current && !isReroutingRef.current && destinationBuildingRef.current) {
+        const snapped = snapToRouteGeometry(displayLat, displayLng, routeGeometryRef.current);
+        displayLat = snapped.lat;
+        displayLng = snapped.lng;
+        newRouteIndex = snapped.index;
+      }
+      setCoordinates({ ...processed, latitude: displayLat, longitude: displayLng });
+      if (!showRecenterRef.current) setMapCenter({ latitude: displayLat, longitude: displayLng });
+      if (!isNewFix) return;
+      if (!batterySaverEnabled || Date.now() - lastLocationSave.current >= 30000) {
+        lastLocationSave.current = Date.now();
+        SecureStore.setItemAsync(LAST_LOCATION_STORAGE_KEY, JSON.stringify({ latitude: displayLat, longitude: displayLng })).catch((saveError) => console.error("Failed to save location", saveError));
+      }
+      if (newRouteIndex !== currentRouteIndexRef.current) setCurrentRouteIndex(newRouteIndex);
+      if (!initialLocationSet.current) { setMapCenter({ latitude: displayLat, longitude: displayLng }); initialLocationSet.current = true; }
+      if (routeGeometryRef.current && !isReroutingRef.current && destinationBuildingRef.current) {
+        if (isUserOffRoute(processed.latitude, processed.longitude, routeGeometryRef.current)) {
+          offRouteCountRef.current += 1;
+          if (offRouteCountRef.current >= 2) {
+            isReroutingRef.current = true;
+            offRouteCountRef.current = 0;
+            if (rerouteVibrationRef.current && Platform.OS !== "web") {
+              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => Vibration.vibrate(150));
+            }
+            void planRouteRef.current(processed);
+          }
+        } else offRouteCountRef.current = 0;
+      }
+      setError("");
+    };
+    const retained = expireLocationSamples(locationFilterRef.current, Date.now());
+    locationFilterRef.current = retained.state;
+    if (retained.coordinates) { displayLocation(retained.coordinates, false); scheduleExpiry(); }
+    else setCoordinates(null);
     const logWatch = rawFixRef.current ? fieldGpsWatch() : undefined;
     const initializeLocation = async () => {
       logWatch?.("requesting-permission");
@@ -696,44 +723,20 @@ export function useMapNavigation(buildings: Building[], options: {
       subscription = await Location.watchPositionAsync(request, (location) => {
         if (!isMounted) return;
         rawFixRef.current?.(location);
-        const processed = processAdvancedCoordinates({ ...location.coords, accuracy: location.coords.accuracy || 0, timestamp: location.timestamp } as Coordinates, kalmanStateRef);
-        if (!processed) return;
-        const motionFix = { ...location.coords, timestamp: location.timestamp } as Coordinates;
+        const now = Date.now();
+        const motionFix = { ...location.coords, accuracy: location.coords.accuracy ?? 0, timestamp: location.timestamp } as Coordinates;
+        const result = addLocationSample(locationFilterRef.current, motionFix, now);
+        locationFilterRef.current = result.state;
+        if (!result.coordinates) return;
+        if (motionFixRef.current && now - motionFixRef.current.timestamp >= LOCATION_SAMPLE_MAX_AGE_MS) {
+          motionFixRef.current = null;
+          motionHeadingRef.current = undefined;
+        }
         motionHeadingRef.current = getMotionHeading(motionFix, motionFixRef.current);
-        if (!motionFixRef.current || motionFix.timestamp - motionFixRef.current.timestamp > 30000 ||
+        if (!motionFixRef.current || motionFix.timestamp - motionFixRef.current.timestamp >= LOCATION_SAMPLE_MAX_AGE_MS ||
             motionHeadingRef.current !== undefined) motionFixRef.current = motionFix;
-        let displayLat = processed.latitude;
-        let displayLng = processed.longitude;
-        let newRouteIndex = currentRouteIndexRef.current;
-        if (routeGeometryRef.current && !isReroutingRef.current && destinationBuildingRef.current) {
-          const snapped = snapToRouteGeometry(displayLat, displayLng, routeGeometryRef.current);
-          displayLat = snapped.lat;
-          displayLng = snapped.lng;
-          newRouteIndex = snapped.index;
-        }
-        const displayedCoordinates = { ...processed, latitude: displayLat, longitude: displayLng };
-        setCoordinates(displayedCoordinates);
-        if (!showRecenterRef.current) setMapCenter({ latitude: displayLat, longitude: displayLng });
-        if (!batterySaverEnabled || Date.now() - lastLocationSave.current >= 30000) {
-          lastLocationSave.current = Date.now();
-          SecureStore.setItemAsync(LAST_LOCATION_STORAGE_KEY, JSON.stringify({ latitude: displayLat, longitude: displayLng })).catch((saveError) => console.error("Failed to save location", saveError));
-        }
-        if (newRouteIndex !== currentRouteIndexRef.current) setCurrentRouteIndex(newRouteIndex);
-        if (!initialLocationSet.current) { setMapCenter({ latitude: displayLat, longitude: displayLng }); initialLocationSet.current = true; }
-        if (routeGeometryRef.current && !isReroutingRef.current && destinationBuildingRef.current) {
-          if (isUserOffRoute(processed.latitude, processed.longitude, routeGeometryRef.current)) {
-            offRouteCountRef.current += 1;
-            if (offRouteCountRef.current >= 2) {
-              isReroutingRef.current = true;
-              offRouteCountRef.current = 0;
-              if (rerouteVibrationRef.current && Platform.OS !== "web") {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => Vibration.vibrate(150));
-              }
-              void planRouteRef.current(processed);
-            }
-          } else offRouteCountRef.current = 0;
-        }
-        setError("");
+        displayLocation(result.coordinates, true);
+        scheduleExpiry();
       });
       if (!isMounted) subscription.remove();
       else logWatch?.("watching");
@@ -744,7 +747,7 @@ export function useMapNavigation(buildings: Building[], options: {
         setError(locationError instanceof Error ? locationError.message : "Unable to access your location.");
       }
     });
-    return () => { isMounted = false; subscription?.remove(); logWatch?.("stopped"); };
+    return () => { isMounted = false; if (expiryTimer) clearTimeout(expiryTimer); subscription?.remove(); logWatch?.("stopped"); };
   }, [trackingEnabled, batterySaverEnabled, batterySaverEnabled && needsPreciseLocation, batterySaverEnabled && hasActiveRoute]);
 
   useEffect(() => {

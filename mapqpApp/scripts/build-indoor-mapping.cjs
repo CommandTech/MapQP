@@ -61,7 +61,7 @@ function closestOnSpine(coords, segments) {
   }).sort((a, b) => a.distance - b.distance)[0];
 }
 
-// `loadImage` reads a floor-plan image (default: the private PNG); tests pass synthetic images.
+// `loadImage` reads a floor-plan image; tests pass synthetic images.
 function generate(pkg, definition, privateRoot, { loadImage = decodePng } = {}) {
   const entranceIds = new Set(pkg.entrances.map(({ node }) => node));
   const entrances = pkg.nodes.filter(({ id }) => entranceIds.has(id));
@@ -88,7 +88,7 @@ function generate(pkg, definition, privateRoot, { loadImage = decodePng } = {}) 
     const alignment = getPlanAlignment(floor.plan);
     if (!alignment) throw Error(`Could not align floor ${id}`);
     const { forward, inverse } = registerTransform(spec.register);
-    const imagePath = path.join(privateRoot, 'floor-plans', `${floor.plan.asset}.png`);
+    const imagePath = path.join(path.dirname(privateRoot), 'assets', 'floor-plans', `${floor.plan.asset}.png`);
     const image = loadImage(imagePath);
     const record = { floor: id, asset: floor.plan.asset, nodes: [], edges: [], labels: [], unresolved: [] };
     debug.push(record);
@@ -460,7 +460,7 @@ if (require.main === module) {
   };
   const definition = require(privateFile(args[0]));
   if (!/^[a-z0-9-]+$/.test(definition.building)) throw Error('Invalid building ID.');
-  const packageFile = path.join(privateRoot, 'packages', `${definition.building}.json`);
+  const packageFile = path.join(app, 'src', 'data', `${definition.building}.json`);
   const pkg = decodeIndoorPackage(JSON.parse(fs.readFileSync(packageFile, 'utf8')));
   const { result, report, debug } = generate(pkg, definition, privateRoot);
   const destination = path.join(privateRoot, 'mapping', definition.building);

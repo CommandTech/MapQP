@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const ts = require('typescript');
 const { resolvePrivateData } = require('./private-data-resolver.cjs');
-const { generatePrivateIndex, listPrivateData } = require('./sync-private-data.cjs');
+const { generatePrivateIndex, generateRuntimeIndex, listPrivateData } = require('./sync-private-data.cjs');
 const { privateFingerprints, scanExport } = require('./check-private-data-export.cjs');
 const { syntheticBuilding, plan } = require('./fixtures/synthetic-building.cjs');
 
@@ -94,39 +94,72 @@ function fakeLeaflet() {
   return { L, map, pane, window, baseTiles, events, ...exported };
 }
 
-test('private data is included only for opted-in, non-production bundles with a generated index', () => {
+test('indoor data and optional diagnostics resolve identically in production and development', () => {
   const root = temp();
-  const stub = path.join(root, 'src', 'indoor', 'private-data-stub.ts');
+  const runtime = path.join(root, 'private', 'runtime-index.ts');
   const index = path.join(root, 'private', 'index.ts');
-  assert.equal(resolvePrivateData(root, {}).file, stub, 'not opted in');
-  assert.equal(resolvePrivateData(root, { MAPQP_PRIVATE_DATA: '1' }).file, stub, 'no private files: builds still work');
+  assert.equal(resolvePrivateData(root, {}).file, runtime);
+  assert.equal(resolvePrivateData(root, { NODE_ENV: 'production' }).file, runtime);
   fs.mkdirSync(path.dirname(index), { recursive: true });
   fs.writeFileSync(index, '');
   assert.equal(resolvePrivateData(root, { MAPQP_PRIVATE_DATA: '1', NODE_ENV: 'development' }).file, index);
-  assert.equal(resolvePrivateData(root, { MAPQP_PRIVATE_DATA: '1', NODE_ENV: 'production' }).file, stub, 'never in production');
-  assert.equal(resolvePrivateData(root, { NODE_ENV: 'development' }).file, stub);
+  assert.equal(resolvePrivateData(root, { MAPQP_PRIVATE_DATA: '1', NODE_ENV: 'production' }).file, index);
+  assert.equal(resolvePrivateData(root, { NODE_ENV: 'development' }).file, runtime);
+});
+
+test('the production manifest loads the Unity package, embedded pressure profile and all floor images', () => {
+  const manifest = path.join(APP, 'private', 'runtime-index.ts');
+  const source = fs.readFileSync(manifest, 'utf8');
+  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } });
+  const exports = {};
+  let nextImage = 1;
+  new Function('exports', 'require', outputText)(exports, (name) => {
+    if (name === '../src/indoor/package-format') return require('./load-indoor-modules.cjs').loadIndoor('package-format');
+    const asset = path.resolve(path.dirname(manifest), name);
+    if (asset.endsWith('.json')) return JSON.parse(fs.readFileSync(asset, 'utf8'));
+    assert.ok(fs.existsSync(asset), `missing floor image: ${asset}`);
+    return nextImage++;
+  });
+  const unity = exports.packages.find((pkg) => pkg.buildingId === 'unity-hall');
+  assert.ok(unity && unity.rooms.length && unity.nodes.length && unity.pressureProfile);
+  for (const floor of unity.floors) assert.ok(exports.floorPlanImages[floor.plan.asset], floor.id);
+  assert.deepEqual(exports.fieldScenarios, []);
+  assert.equal(exports.FieldPanel, undefined);
 });
 
 test('the private index lists packages, floor plans, and pressure profiles, ignoring unexpected names', () => {
-  const root = temp();
-  fs.mkdirSync(path.join(root, 'packages'));
-  fs.mkdirSync(path.join(root, 'floor-plans', 'test-hall'), { recursive: true });
+  const project = temp();
+  const root = path.join(project, 'private');
+  const data = path.join(project, 'src', 'data');
+  const plans = path.join(project, 'assets', 'floor-plans', 'test-hall');
+  fs.mkdirSync(root);
+  fs.mkdirSync(data, { recursive: true });
+  fs.mkdirSync(plans, { recursive: true });
   fs.mkdirSync(path.join(root, 'pressure-profiles'));
-  fs.writeFileSync(path.join(root, 'pressure-profiles', 'test-hall.json'), '{}');
+  fs.writeFileSync(path.join(root, 'pressure-profiles', 'test-hall.json'), JSON.stringify({ buildingId: 'test-hall', profileRevision: 'v1', floors: [], provenance: { session: 'private-session' } }));
   fs.writeFileSync(path.join(root, 'pressure-profiles', 'Unapproved Name.json'), '{}');
-  fs.writeFileSync(path.join(root, 'packages', 'test-hall.json'), '{}');
-  fs.writeFileSync(path.join(root, 'packages', 'Bad Name.json'), '{}');
-  for (const name of ['floor-2.png', 'floor-1.png', 'notes.txt', 'Floor 3.png']) fs.writeFileSync(path.join(root, 'floor-plans', 'test-hall', name), '');
+  fs.writeFileSync(path.join(data, 'test-hall.json'), JSON.stringify({ schemaVersion: 1, buildingId: 'test-hall', floors: [] }));
+  fs.writeFileSync(path.join(data, 'Bad Name.json'), '{}');
+  fs.writeFileSync(path.join(data, 'wpi-buildings.json'), '[]');
+  for (const name of ['floor-2.png', 'floor-1.png', 'notes.txt', 'Floor 3.png']) fs.writeFileSync(path.join(plans, name), '');
   assert.deepEqual(listPrivateData(root), {
     packages: ['test-hall.json'],
     plans: [{ key: 'test-hall/floor-1', file: 'test-hall/floor-1.png' }, { key: 'test-hall/floor-2', file: 'test-hall/floor-2.png' }],
     pressureProfiles: ['test-hall.json'],
     fieldScenarios: false,
   });
+  const runtime = generateRuntimeIndex(root);
+  assert.match(runtime, /require\("\.\.\/src\/data\/test-hall\.json"\)/);
+  assert.match(runtime, /require\("\.\.\/assets\/floor-plans\/test-hall\/floor-2\.png"\)/);
+  assert.doesNotMatch(runtime, /require\("\.\/pressure-profiles|field-scenarios|indoor-field-testing-panel|private-session/);
+  assert.match(runtime, /profileRevision/);
   const index = generatePrivateIndex(root);
-  assert.match(index, /require\("\.\/packages\/test-hall\.json"\)/);
-  assert.match(index, /"test-hall\/floor-2": require\("\.\/floor-plans\/test-hall\/floor-2\.png"\)/);
-  assert.match(index, /require\("\.\/pressure-profiles\/test-hall\.json"\)/);
+  assert.match(index, /require\("\.\.\/src\/data\/test-hall\.json"\)/);
+  assert.match(index, /"test-hall\/floor-2": require\("\.\.\/assets\/floor-plans\/test-hall\/floor-2\.png"\)/);
+  assert.doesNotMatch(index, /require\("\.\/pressure-profiles|private-session/);
+  const profiles = source => JSON.parse(source.match(/export const pressureProfiles = (.*);/)[1]);
+  assert.deepEqual(profiles(index), profiles(runtime), 'both manifests supply the same pressure data');
+  assert.equal(profiles(index)[0].buildingId, 'test-hall');
   assert.match(index, /export const FloorDetectionPanel = require/);
   assert.match(index, /export const FieldPanel = undefined/);
   // Development field tools ship only with private packages.
@@ -136,6 +169,26 @@ test('the private index lists packages, floor plans, and pressure profiles, igno
   assert.match(generatePrivateIndex(root), /export const FloorDetectionPanel = require/, 'embedded profiles need the panel without a separate profile file');
   fs.writeFileSync(path.join(root, 'field-scenarios.json'), '[]');
   assert.match(generatePrivateIndex(root), /export const FieldPanel = require/);
+});
+
+test('an invalid embedded pressure profile retains the same usable legacy fallback in both manifests', () => {
+  const project = temp();
+  const root = path.join(project, 'private');
+  fs.mkdirSync(root);
+  fs.mkdirSync(path.join(project, 'src', 'data'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'pressure-profiles'));
+  const floors = [{ id: 'f1', ordinal: 1 }, { id: 'f2', ordinal: 2 }];
+  const profile = { format: 'mapqp-private-pressure-profile-1', buildingId: 'hall', mappingRevision: 'r1', profileRevision: 'p1',
+    floors: [{ floorId: 'f1', relativePressureHpa: 0 }, { floorId: 'f2', relativePressureHpa: 0.5 }] };
+  const packagePath = path.join(project, 'src', 'data', 'hall.json');
+  fs.writeFileSync(path.join(root, 'pressure-profiles', 'hall.json'), JSON.stringify({ ...profile, provenance: { device: 'private device' } }));
+  const profiles = source => JSON.parse(source.match(/export const pressureProfiles = (.*);/)[1]);
+  fs.writeFileSync(packagePath, JSON.stringify({ schemaVersion: 1, buildingId: 'hall', revision: 'r1', floors, pressureProfile: { ...profile, mappingRevision: 'old' } }));
+  assert.deepEqual(profiles(generatePrivateIndex(root)), [profile]);
+  assert.deepEqual(profiles(generateRuntimeIndex(root)), [profile]);
+  fs.writeFileSync(packagePath, JSON.stringify({ schemaVersion: 1, buildingId: 'hall', revision: 'r1', floors, pressureProfile: profile }));
+  assert.deepEqual(profiles(generatePrivateIndex(root)), []);
+  assert.deepEqual(profiles(generateRuntimeIndex(root)), []);
 });
 
 test('the overlay matrix maps the image corners to the fitted corners without stretching', () => {
@@ -310,7 +363,7 @@ test('the review overlay input places a calibrated floor and explains an uncalib
 });
 
 test('Unity floor placements draw correctly and support indoor starts without pixel reference points', () => {
-  const file = path.join(APP, 'private/packages/unity-hall.json');
+  const file = path.join(APP, 'src/data/unity-hall.json');
   if (!fs.existsSync(file)) return;
   const { decodeIndoorPackage } = load('indoor/package-format');
   const { floorOverlayInput } = load('indoor/private-data');
@@ -345,7 +398,7 @@ test('Unity floor placements draw correctly and support indoor starts without pi
   window.setIndoorOverlay(null);
 });
 
-test('the export scanner finds private plans, package strings, pressure profiles and the floor experiment', () => {
+test('the export scanner permits runtime maps but finds field data and diagnostics', () => {
   const privateRoot = temp();
   fs.mkdirSync(path.join(privateRoot, 'floor-plans', 'test-hall'), { recursive: true });
   fs.mkdirSync(path.join(privateRoot, 'packages'));
@@ -360,21 +413,18 @@ test('the export scanner finds private plans, package strings, pressure profiles
   fs.writeFileSync(path.join(privateRoot, 'traces', 'synthetic-private-walk.json'), '{"events":[1,3,4]}');
   const fingerprints = privateFingerprints(privateRoot);
   const clean = temp();
-  // Development help text may name the folder; only bundled private assets and package data are findings.
-  fs.writeFileSync(path.join(clean, 'bundle.js'), 'console.log("outdoor only. Check private/floor-plans and sync.")');
+  fs.writeFileSync(path.join(clean, 'bundle.js'), 'x="/assets/floor-plans/test-hall"; y={"id":"f1-secret-node"}');
+  fs.writeFileSync(path.join(clean, 'asset.png'), 'PRIVATE-PLAN-BYTES');
   assert.deepEqual(scanExport(clean, fingerprints), []);
   const leaked = temp();
   fs.writeFileSync(path.join(leaked, 'asset-123.png'), 'PRIVATE-PLAN-BYTES');
   fs.writeFileSync(path.join(leaked, 'data-456.json'), profile);
   fs.writeFileSync(path.join(leaked, 'asset-789.json'), '{"events":[1,3,4]}');
   fs.writeFileSync(path.join(leaked, 'bundle.js'),
-    'x="/assets/private/floor-plans/test-hall"; y={"id":"f1-secret-node"}; z="mapqp-floor-trace-1"; s="synthetic-private-field-card"');
+    'x="/assets/floor-plans/test-hall"; y={"id":"f1-secret-node"}; z="mapqp-floor-trace-1"; s="synthetic-private-field-card"');
   const findings = scanExport(leaked, fingerprints);
-  assert.ok(findings.some((finding) => /asset-123\.png matches private input/.test(finding)));
-  assert.ok(findings.some((finding) => /"\/assets\/private\/"/.test(finding)), findings.join('\n'));
-  assert.ok(findings.some((finding) => /f1-secret-node/.test(finding)));
   assert.ok(findings.some((finding) => /data-456\.json matches private input.*pressure-profiles/.test(finding)));
   assert.ok(findings.some((finding) => /asset-789\.json matches private input.*traces/.test(finding)));
-  assert.ok(findings.some((finding) => /mapqp-floor-trace-1/.test(finding)));
+  assert.ok(!findings.some((finding) => /mapqp-floor-trace-1/.test(finding)), 'the runtime trace format name alone is harmless');
   assert.ok(findings.some((finding) => /synthetic-private-field-card/.test(finding)));
 });

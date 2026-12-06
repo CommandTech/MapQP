@@ -6,9 +6,9 @@ import { validateBuildingPackage, type ValidationIssue } from "./validate-buildi
 type RoomEndpoint = Pick<Extract<Destination, { kind: "room" }>, "kind" | "buildingId" | "roomId">;
 export type IndoorEndpoint = RoomEndpoint | { kind: "entrance"; buildingId: string; entranceIds: readonly string[] };
 export type ConfirmedIndoorOrigin =
-  | { kind: "node"; buildingId: string; revision: string; floorId: string; nodeId: string; roomId?: string }
+  | { kind: "node"; buildingId: string; revision: string; floorId: string; nodeId: string; roomId?: string; uncertaintyMeters?: number }
   | { kind: "edge"; buildingId: string; revision: string; floorId: string; edgeIndex: number; offsetMeters: number;
-      direction?: "forward" | "reverse" };
+      direction?: "forward" | "reverse"; uncertaintyMeters?: number };
 export type IndoorOrigin = IndoorEndpoint | ConfirmedIndoorOrigin;
 export type IndoorRoutingMode = "shortest-time" | "avoid-stairs" | "confirmed-accessible";
 export type IndoorRouteOptions = {

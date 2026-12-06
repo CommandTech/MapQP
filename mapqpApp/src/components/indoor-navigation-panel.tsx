@@ -3,11 +3,12 @@ import { useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore,
 import { AppState, Keyboard, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import IndoorPositioningPanel from "../components/indoor-positioning-panel";
-import type { FloorDetectionSnapshot } from "../components/indoor-floor-detection-panel";
+import IndoorFloorDetectionMonitor, { type FloorDetectionSnapshot } from "../components/indoor-floor-detection-monitor";
 import { pressureProfileForPackage } from "../indoor/indoor-floor-detection";
 import IndoorGuidanceMap from "../components/indoor-guidance-map";
 import type { IndoorMapOverlay } from "../components/location-map";
 import type { IndoorReviewLayers } from "../indoor/review-layers";
+import { indoorMapPosition, type IndoorMapPosition } from "../indoor/indoor-map-position";
 import NavigationAnnouncements from "../components/navigation-announcements";
 import { NavigationKeepAwake } from "../components/navigation-keep-awake";
 import { useSettings } from "../context/settings-context";
@@ -20,7 +21,9 @@ import { useNavigationStartFocus } from "../hooks/use-navigation-start-focus";
 import type { BuildingPackage, IndoorNode } from "../indoor/building-types";
 import { buildRoomCatalog, searchIndoorEntrances, searchRooms } from "../indoor/destination-search";
 import { journeyStore, type CombinedJourney } from "../indoor/combined-journey";
+import { prepareIndoorHandoff } from "../indoor/indoor-handoff";
 import { generateIndoorInstructions, indoorFloorLabel } from "../indoor/indoor-instructions";
+import { rememberDisplayedPressureFloor, visibleIndoorFloor, type PressureFloorMemory } from "../indoor/visible-indoor-floor";
 import type { Destination } from "../indoor/destination-search";
 import { indoorFailureMessage, indoorInstructionText, indoorWarnings } from "../indoor/indoor-presentation";
 import { POSITIONING, positioningGraph, startingDoors, type PositionAnchor } from "../indoor/indoor-positioning";
@@ -28,17 +31,18 @@ import { initialIndoorProgress, remainingIndoorRoute, updateIndoorProgress, type
 import { correctionLocations } from "../indoor/indoor-correction";
 import { deviationObservation, initialDeviation, updateDeviation } from "../indoor/indoor-deviation";
 import { DEFAULT_ELEVATOR_WAIT_SECONDS, routeIndoors, type ConfirmedIndoorOrigin, type IndoorEndpoint, type IndoorRoutingMode } from "../indoor/indoor-routing";
-import { automationRecording, automationSession, automationTrace, recordAutomation } from "../indoor/automation-session";
+import { automationRecording, automationTrace, recordAutomation } from "../indoor/automation-session";
 import { AUTOMATION, initialAutomation } from "../indoor/indoor-automation";
 import { automationRoute, entryAnchor } from "../indoor/automation-evidence";
+import { captureConnectorApproach, landingFromConnectorApproach, type ConnectorApproach } from "../indoor/indoor-vertical-reroute";
 import { applyAutomationStatus, automationStep, calculateRecovery, initialAutomationMemory, positioningGates } from "../indoor/indoor-pipeline";
 import { DETECTION_THRESHOLDS } from "../indoor/entrance-detection";
 import { approachCalibration } from "../indoor/outdoor-calibration";
 import { loadPrivateIndoorData, outdoorBuildings } from "../indoor/private-data";
 import { checkpointFeatures } from "../indoor/review-layers";
+import { forgetRecentIndoorPosition, recordTrackedIndoorOrigin, rememberIndoorOrigin } from "../indoor/recent-indoor-origin";
 import { COLOR_VISION_PALETTES } from "../theme/color-vision-palettes";
 
-const development = typeof __DEV__ !== "undefined" && __DEV__;
 export type IndoorLaunch = { destination: Extract<Destination, { kind: "room" }>; mode: "standard" | "accessibility"; origins?: ConfirmedIndoorOrigin[] };
 type Launch = IndoorLaunch;
 const modes: ReadonlyArray<{ value: IndoorRoutingMode; label: string }> = [
@@ -49,14 +53,16 @@ const modes: ReadonlyArray<{ value: IndoorRoutingMode; label: string }> = [
 
 export type IndoorSummary = { instruction: string; directions: string[]; currentIndex: number; meters: number; seconds: number };
 
-export function EmbeddedIndoorGuidance({ combined, launch, onMapData, onClose, onSummary, estimatePressureFloor, confirmPressureFloor, pressureVersion }: {
+export function EmbeddedIndoorGuidance({ combined, launch, onMapData, onMapPosition, onClose, onSummary, estimatePressureFloor, confirmPressureFloor, getPressureReference, pressureVersion }: {
   estimatePressureFloor: (profile: import("../indoor/indoor-floor-detection").PressureProfile | undefined) => string | undefined;
   confirmPressureFloor: (profile: import("../indoor/indoor-floor-detection").PressureProfile | undefined, floorId: string) => void;
+  getPressureReference: (profile: import("../indoor/indoor-floor-detection").PressureProfile | undefined) => import("../indoor/pressure-floor-reference").FloorPressureReference | undefined;
   pressureVersion: number;
   onSummary: (summary: IndoorSummary | null) => void;
   combined?: CombinedJourney;
   launch?: IndoorLaunch;
   onMapData: (overlay: IndoorMapOverlay | null, layers?: IndoorReviewLayers) => void;
+  onMapPosition: (position: IndoorMapPosition | undefined) => void;
   onClose: () => void;
 }) {
   const [initialJourney] = useState(combined);
@@ -66,24 +72,25 @@ export function EmbeddedIndoorGuidance({ combined, launch, onMapData, onClose, o
   if (!pkg || !destination) return null;
   const pressureProfile = pressureProfileForPackage(pkg, data.pressureProfiles);
   return <IndoorGuidance pkg={pkg} launch={launch ?? { destination, mode: "standard" }} combined={initialJourney}
-    images={data.floorPlanImages} pressureProfile={pressureProfile} FloorDetectionPanel={data.FloorDetectionPanel}
-    SensorStrip={data.SensorStrip} onMapData={onMapData} onClose={onClose} onSummary={onSummary} estimatePressureFloor={estimatePressureFloor}
-    confirmPressureFloor={confirmPressureFloor} pressureVersion={pressureVersion} />;
+    images={data.floorPlanImages} pressureProfile={pressureProfile}
+    SensorStrip={data.SensorStrip} onMapData={onMapData} onMapPosition={onMapPosition} onClose={onClose} onSummary={onSummary} estimatePressureFloor={estimatePressureFloor}
+    confirmPressureFloor={confirmPressureFloor} pressureReference={getPressureReference(pressureProfile)} pressureVersion={pressureVersion} />;
 }
 
-function IndoorGuidance({ pkg, launch, images, combined, pressureProfile, FloorDetectionPanel, SensorStrip, onMapData, onClose, onSummary, estimatePressureFloor, confirmPressureFloor, pressureVersion }: {
+function IndoorGuidance({ pkg, launch, images, combined, pressureProfile, pressureReference, SensorStrip, onMapData, onMapPosition, onClose, onSummary, estimatePressureFloor, confirmPressureFloor, pressureVersion }: {
   estimatePressureFloor: (profile: import("../indoor/indoor-floor-detection").PressureProfile | undefined) => string | undefined;
   confirmPressureFloor: (profile: import("../indoor/indoor-floor-detection").PressureProfile | undefined, floorId: string) => void;
   pressureVersion: number;
   onSummary: (summary: IndoorSummary | null) => void;
   onClose: () => void;
   onMapData?: (overlay: IndoorMapOverlay | null, layers?: IndoorReviewLayers) => void;
+  onMapPosition?: (position: IndoorMapPosition | undefined) => void;
   pkg: BuildingPackage;
   launch: Launch;
   images: Record<string, number>;
   combined?: CombinedJourney;
   pressureProfile?: import("../indoor/indoor-floor-detection").PressureProfile;
-  FloorDetectionPanel?: ReturnType<typeof loadPrivateIndoorData>["FloorDetectionPanel"];
+  pressureReference?: import("../indoor/pressure-floor-reference").FloorPressureReference;
   SensorStrip?: ReturnType<typeof loadPrivateIndoorData>["SensorStrip"];
 }) {
   const { height, width } = useWindowDimensions();
@@ -134,7 +141,8 @@ function IndoorGuidance({ pkg, launch, images, combined, pressureProfile, FloorD
         instructions: current.instructions.map(item => ({ id: item.id, kind: item.kind, node: item.to.id, floor: item.to.floor })) });
     }
   }, [state]);
-  const automatic = useSyncExternalStore(automationSession.subscribe, automationSession.get, () => false);
+  // Indoor guidance advances from sensor evidence in every build.
+  const automatic = true;
   // A combined journey keeps its accepted indoor policy; its presentation follows the current navigation mode.
   const presentationMode = combined ? settings.navigationMode : launch.mode;
   const [mode, setMode] = useState<IndoorRoutingMode>(combined?.policy?.indoor.mode ??
@@ -169,7 +177,6 @@ function IndoorGuidance({ pkg, launch, images, combined, pressureProfile, FloorD
   const arrived = alreadyArrived || (active && !!journey?.arrived);
   const reviewing = reviewed !== undefined;
   useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [active, arrived, reviewing, state.correcting]);
-  const floor = pkg.floors.find(({ id }) => id === (journey?.viewedFloor ?? lastFloor));
   const confirmedFloor = pkg.floors.find(({ id }) => id === journey?.lastManual?.floor);
   const describe = (instruction: NonNullable<typeof step>) =>
     indoorInstructionText(instruction, settings.distanceUnits, settings.directionStyle);
@@ -182,15 +189,20 @@ function IndoorGuidance({ pkg, launch, images, combined, pressureProfile, FloorD
   const voice = useIndoorGuidanceSpeech(cue, muted, active && !reviewed && presentationMode === "accessibility",
     automatic && !!journey?.lastAutomatic, announced.current);
   const [floorSnapshot, setFloorSnapshot] = useState<FloorDetectionSnapshot>();
+  const [lastPressureDisplay, setLastPressureDisplay] = useState<PressureFloorMemory>();
   const [diagnostics, setDiagnostics] = useState<"position" | "floor">();
-  const floorSignal = floorSnapshot?.scope === journey?.route && floorSnapshot?.anchorFloor === journey?.confirmed.floor &&
+  const floorSignal = floorSnapshot?.scope === journey?.route && floorSnapshot?.anchorFloor === pressureReference?.floorId &&
     voice.focused && voice.foreground ? floorSnapshot : undefined;
+  const floorScope = active ? journey?.route : undefined;
+  useEffect(() => {
+    setLastPressureDisplay(previous => rememberDisplayedPressureFloor(previous, floorScope, floorSignal?.displayFloor));
+  }, [floorScope, floorSignal?.displayFloor]);
   const toggleDiagnostics = (tab: "position" | "floor") => setDiagnostics(previous => previous === tab ? undefined : tab);
   const [isolatedPosition, setPositionEnabled] = useState(false);
   const positionEnabled = automatic || isolatedPosition;
   // Stride: a measured value entered by the user, else an experimental calibration from this journey's outdoor
   // approach when it was sufficient, else the default. The outdoor course is only a weak direction prior.
-  const [outdoor] = useState(() => development && combined?.entrance ? approachCalibration(
+  const [outdoor] = useState(() => combined?.entrance ? approachCalibration(
     { lat: combined.entrance.latitude, lng: combined.entrance.longitude }, Date.now(), POSITIONING.stepMeters) : undefined);
   const [measuredStep, setStepMeters] = useState<number>();
   const calibratedStep = outdoor?.stride.status === "calibrated" ? outdoor.stride.strideMeters : undefined;
@@ -229,20 +241,28 @@ function IndoorGuidance({ pkg, launch, images, combined, pressureProfile, FloorD
   const { changingFloors, suspendPosition, inactiveReason: positionInactive } = positioningGates({ automatic, positionEnabled,
     correcting: state.correcting, active, arrived, focused: voice.focused, foreground: voice.foreground, step, floorSignal });
   const tracker = useIndoorPositioning({
-    active: development && positionEnabled && active && !arrived && voice.focused && voice.foreground,
+    active: positionEnabled && active && !arrived && voice.focused && voice.foreground,
     suspended: suspendPosition, graph, anchor: positionAnchor, anchorKey: `${positionEpoch}:${positionChoice?.sequence ?? 0}:${positionAnchor ? "anchor" : "none"}`,
     anchorReason: positionChoice ? "explicit location or direction" : !journey?.anchorEpoch ? "route start" :
       journey.inferredStart ? "inferred landing" : "confirmed floor or waypoint",
     inactiveReason: positionInactive,
     frameKey: `${pkg.revision}:${positionFloor}:${stepMeters}`, buildingId: pkg.buildingId,
-    policy: positionPolicy ?? { mode, allowUnverified: preview }, stepMeters,
+    policy: positionPolicy ?? { mode, allowUnverified: preview }, stepMeters, adaptiveStep: measuredStep === undefined,
   });
+  // Keep the last credible indoor position briefly after cancelling so a new room route starts where the person
+  // was, even when indoor GPS has degraded. A pressure floor change invalidates the old floor's position.
+  useEffect(() => {
+    if (!active || arrived) return;
+    if (!voice.focused || !voice.foreground || suspendPosition || tracker.sensor === "unavailable" || tracker.sensor === "denied" ||
+        (graph && floorSignal?.estimate && floorSignal.estimate !== graph.floorId)) { forgetRecentIndoorPosition(); return; }
+    if (graph && tracker.state) recordTrackedIndoorOrigin(pkg, graph, tracker.state, tracker.sensor);
+  }, [active, arrived, voice.focused, voice.foreground, suspendPosition, graph, tracker.state, tracker.sensor, floorSignal?.estimate, pkg]);
   // Research only: indoor GPS readings go to the field trace and nowhere else.
   const indoorGps = false;
-  const gpsDiagnostics = useIndoorGpsDiagnostics({ enabled: development && indoorGps && !arrived, focused: voice.focused && voice.foreground,
+  const gpsDiagnostics = useIndoorGpsDiagnostics({ enabled: indoorGps && !arrived, focused: voice.focused && voice.foreground,
     context: () => ({ instruction: journey?.next, floor: journey?.confirmed.floor, suspended: suspendPosition,
       vertical: changingFloors ? step?.kind : undefined, positioning: tracker.state?.status }) });
-  const observation = development && active && !arrived && !reviewing && !suspendPosition &&
+  const observation = active && !arrived && !reviewing && !suspendPosition &&
     positionEnabled && voice.focused && voice.foreground && graph && tracker.state && journey
     ? deviationObservation(graph, tracker.state, journey, performance.now()) : undefined;
   const deviationEpoch = `${positionEpoch}:${positionChoice?.sequence ?? 0}:${positionEnabled}`;
@@ -255,6 +275,42 @@ function IndoorGuidance({ pkg, launch, images, combined, pressureProfile, FloorD
     [pkg, graph, journey]);
   const latest = useRef({ focused: voice.focused, foreground: voice.foreground });
   latest.current = { focused: voice.focused, foreground: voice.foreground };
+  const connectorApproach = useRef<ConnectorApproach | undefined>(undefined);
+  const connectorTrip = useRef<ConnectorApproach | undefined>(undefined);
+  useEffect(() => {
+    if (!active || arrived || reviewing || !journey || !step || !voice.focused || !voice.foreground ||
+        (combined && (journeyStore.get().id !== combined.id || journeyStore.get().phase !== "indoor"))) {
+      connectorApproach.current = undefined;
+      connectorTrip.current = undefined;
+      return;
+    }
+    if (connectorApproach.current?.scope !== autoScope) connectorApproach.current = undefined;
+    if (connectorTrip.current?.scope !== autoScope) connectorTrip.current = undefined;
+    const now = performance.now();
+    if (!suspendPosition) {
+      connectorTrip.current = undefined;
+      connectorApproach.current = graph && tracker.state && tracker.sensor === "active"
+        ? captureConnectorApproach(pkg, graph, tracker.state, autoScope, now) : undefined;
+    }
+    if (!floorSignal?.verticalMovement) return;
+    if (!connectorTrip.current && connectorApproach.current && now - connectorApproach.current.at <= 10_000) {
+      connectorTrip.current = connectorApproach.current;
+    }
+    // A changing display floor is provisional. Wait until pressure has settled to a unique floor estimate.
+    if (floorSignal.status !== "possible" || !floorSignal.estimate || !connectorTrip.current) return;
+    const landing = landingFromConnectorApproach(pkg, connectorTrip.current, autoScope, floorSignal.estimate, now);
+    if (!landing) return;
+    connectorTrip.current = undefined;
+    connectorApproach.current = undefined;
+    const evidence = { kind: "reroute" as const, at: now, scope: autoScope, instruction: step.id,
+      uncertainty: landing.endpoint.uncertaintyMeters ?? 0 };
+    autoRerouteValidity.current = { token: autoInvalidation.current, scope: autoScope, at: now };
+    voice.speech.cancel();
+    dispatch({ type: "automatic-recalculate", generation: journey.generation, revision: pkg.revision, evidence,
+      anchor: { nodeId: landing.node.id, uncertaintyMeters: landing.endpoint.uncertaintyMeters },
+      location: { endpoint: landing.endpoint, node: landing.node, label: "Estimated connector landing" } });
+  }, [active, arrived, reviewing, journey, step, voice.focused, voice.foreground, voice.speech, combined, autoScope,
+    suspendPosition, graph, tracker.state, tracker.sensor, floorSignal, pkg]);
   // A routine confirmation keeps the coordinator's progress along the anchored route: the estimator was not re-anchored.
   const invalidateAutomation = (reason: string, resetProgress = true) => {
     autoInvalidation.current++;
@@ -284,7 +340,7 @@ function IndoorGuidance({ pkg, launch, images, combined, pressureProfile, FloorD
         autoRerouteValidity.current = { token: autoInvalidation.current, scope: command.scope, at: command.at };
       } else {
         const message = describe(command.instruction);
-        if (voice.speech.request(message, "maneuver", () => automationSession.get() &&
+        if (voice.speech.request(message, "maneuver", () => automatic &&
           autoMemory.current.automation.scope === command.scope && autoMemory.current.automation.lastInstruction !== command.instruction.id)) {
           announced.current = command.key;
           recordAutomation("speech", { key: command.key, kind: "lookahead", text: message });
@@ -344,24 +400,29 @@ function IndoorGuidance({ pkg, launch, images, combined, pressureProfile, FloorD
   useEffect(() => {
     if (!combined?.indoorRoute || started.current) return;
     started.current = true;
-    const route = combined.indoorRoute;
-    const instructions = generateIndoorInstructions(route, pkg.floors);
-    const requested = route.destination.requested;
-    if (!instructions.length || requested.kind !== "room" || requested.roomId !== launch.destination.roomId ||
-        route.buildingId !== pkg.buildingId) {
+    const prepared = prepareIndoorHandoff(combined, pkg, launch.destination.roomId);
+    if (!prepared) {
       const message = "Indoor directions could not be prepared.";
       journeyStore.dispatch({ type: "handoff-failed", id: combined.id, failure: { message } });
       setStartFailure(message);
       return;
     }
-    setLastFloor(route.origin.node.floor);
+    // The selected entrance has a mapped floor. Capture a pressure reference here, while the user is at that floor,
+    // so subsequent floor changes can be estimated rather than trying to infer an absolute floor from pressure alone.
+    const { route, instructions, floor, knownFloor } = prepared;
+    if (knownFloor) confirmPressureFloor(pressureProfile, knownFloor);
+    if (knownFloor && route.origin.node.floor === knownFloor) {
+      rememberIndoorOrigin({ kind: "node", buildingId: pkg.buildingId, revision: pkg.revision,
+        floorId: knownFloor, nodeId: route.origin.node.id, uncertaintyMeters: 5 }, route.origin.node);
+    }
+    setLastFloor(floor);
     const inferred = combined.inferredEntry;
     const inferredStart = inferred && positionAnchorFromEntry(inferred, route.origin.node);
     dispatch({ type: "route", route, instructions, inferredStart, inferredOrigin: !!inferred });
     const handedOver = journeyStore.dispatch({ type: "indoor-started", id: combined.id });
     recordAutomation("handoff-outcome", { phase: handedOver.phase === "indoor" ? "committed" : "ignored",
       id: combined.id, source: inferred ? "automatic" : "manual", entrance: combined.entrance?.id });
-  }, [combined, pkg, launch.destination.roomId]);
+  }, [combined, pkg, launch.destination.roomId, confirmPressureFloor, pressureProfile]);
   // Final arrival is reported once, after the user confirms the destination room.
   const reported = useRef(false);
   useEffect(() => {
@@ -395,7 +456,7 @@ function IndoorGuidance({ pkg, launch, images, combined, pressureProfile, FloorD
     if (!recovery?.pending || (!recovery.inferred && recovery.scope !== scope)) return;
     const timer = setTimeout(() => {
       if (combined && (journeyStore.get().id !== combined.id || journeyStore.get().phase !== "indoor")) return;
-      const stillValid = () => !recovery.inferred || (automationSession.get() && latest.current.focused &&
+      const stillValid = () => !recovery.inferred || (automatic && latest.current.focused &&
         latest.current.foreground && AppState.currentState === "active" && autoRerouteValidity.current?.scope === recovery.scope &&
         autoRerouteValidity.current.token === autoInvalidation.current &&
         performance.now() - autoRerouteValidity.current.at <= AUTOMATION.maxAgeMs);
@@ -433,11 +494,27 @@ function IndoorGuidance({ pkg, launch, images, combined, pressureProfile, FloorD
       elevatorWaitSeconds: DEFAULT_ELEVATOR_WAIT_SECONDS,
     } }, outdoorBuildings);
     if (result.status === "route") {
+      rememberIndoorOrigin(detectedOrigin, result.origin.node);
+      // A mapped entrance supplies a floor reference; an estimated indoor corridor does not.
+      if (detectedOrigin.kind === "node" && detectedOrigin.uncertaintyMeters === undefined &&
+          pkg.entrances.some(entry => entry.node === detectedOrigin.nodeId) &&
+          result.origin.node.id === detectedOrigin.nodeId && result.origin.node.floor === detectedOrigin.floorId) {
+        confirmPressureFloor(pressureProfile, detectedOrigin.floorId);
+      }
       setLastFloor(result.origin.node.floor);
-      dispatch({ type: "route", route: result, instructions: generateIndoorInstructions(result, pkg.floors), inferredOrigin: true });
+      // The origin may be in the middle of an edge, where the route uses a synthetic node. Anchor the tracker on
+      // the real edge instead and retain both possible directions until motion distinguishes them.
+      const sourceEdge = detectedOrigin.kind === "edge" ? pkg.edges[detectedOrigin.edgeIndex] : undefined;
+      const inferredStart: PositionAnchor | undefined = detectedOrigin.kind === "node"
+        ? { nodeId: detectedOrigin.nodeId, originRoom: detectedOrigin.roomId, uncertaintyMeters: detectedOrigin.uncertaintyMeters }
+        : sourceEdge && (result.origin.node.id === sourceEdge.from || result.origin.node.id === sourceEdge.to)
+          ? { nodeId: result.origin.node.id, uncertaintyMeters: detectedOrigin.uncertaintyMeters }
+        : sourceEdge ? { nodeId: sourceEdge.from, edge: { edgeIndex: detectedOrigin.edgeIndex,
+          offsetMeters: detectedOrigin.offsetMeters }, uncertaintyMeters: detectedOrigin.uncertaintyMeters } : undefined;
+      dispatch({ type: "route", route: result, instructions: generateIndoorInstructions(result, pkg.floors), inferredStart, inferredOrigin: true });
     } else if (result.status === "already-there") setAlreadyArrived(true);
     else dispatch({ type: "failure", failure: result });
-  }, [detectedOrigin, pkg, launch.destination, settings.avoidStairs]);
+  }, [detectedOrigin, pkg, launch.destination, settings.avoidStairs, confirmPressureFloor, pressureProfile]);
   const confirmAlreadyThere = () => {
     recordAutomation("manual-request", { action: "confirm-arrival", generation: state.generation, reason: "already-there" });
     voice.speech.cancel();
@@ -478,7 +555,16 @@ function IndoorGuidance({ pkg, launch, images, combined, pressureProfile, FloorD
     matchedCorrections.every(item => item.endpoint.kind === "node" && item.endpoint.roomId === firstMatch.roomId) ? firstMatch.roomId : undefined;
   const correctionDoors = searchedRoom ? startingDoors(pkg, searchedRoom) : undefined;
   const previewFloorId = correctionDraft?.node.floor ?? correctionDoors?.[0]?.floor;
-  const visibleFloor = pkg.floors.find(entry => entry.id === previewFloorId) ?? floor;
+  // The displayed floor follows barometric changes independently of the planned connector. Provisional
+  // floors only affect the map; route advancement still needs independent evidence at the connector.
+  const pressureFloor = active ? floorSignal?.displayFloor ??
+    (lastPressureDisplay?.scope === floorScope ? lastPressureDisplay?.floor : undefined) : undefined;
+  const visibleFloor = visibleIndoorFloor(pkg.floors, previewFloorId, pressureFloor, journey?.viewedFloor ?? lastFloor);
+  const mapPosition = useMemo(() => indoorMapPosition(tracker.state, tracker.sensor, visibleFloor?.id,
+    active && !arrived && voice.focused && voice.foreground && !suspendPosition),
+  [tracker.state, tracker.sensor, visibleFloor?.id, active, arrived, voice.focused, voice.foreground, suspendPosition]);
+  useEffect(() => { onMapPosition?.(mapPosition); }, [onMapPosition, mapPosition]);
+  useEffect(() => () => { onMapPosition?.(undefined); }, [onMapPosition]);
   const floorMessage = floorSignal?.estimate ? `Possible ${labelForFloor(floorSignal.estimate)}. Verify the floor sign or announcement after you exit.` :
     floorSignal?.status === "moving" ? "Changing floors" :
     floorSignal?.status === "settling" ? "Waiting for pressure to settle" :
@@ -516,17 +602,24 @@ function IndoorGuidance({ pkg, launch, images, combined, pressureProfile, FloorD
   const mapHeight = Math.max(240, Math.min(520, height * (width > height ? .58 : .46)));
   // Development field tests: highlight the next checkpoint while recording. Display only; never an estimator input.
   const fieldTrace = useSyncExternalStore(automationTrace.subscribe, automationTrace.get, automationTrace.get);
-  const fieldCheckpoint = development && fieldTrace.recording ? fieldTrace.setup.scenario?.checkpoints[fieldTrace.next] : undefined;
+  const fieldCheckpoint = fieldTrace.recording ? fieldTrace.setup.scenario?.checkpoints[fieldTrace.next] : undefined;
   const checkpointHighlight = useMemo(() => fieldCheckpoint && visibleFloor ? checkpointFeatures(pkg, visibleFloor.id, fieldCheckpoint) : undefined,
     [fieldCheckpoint, pkg, visibleFloor]);
   const remaining = active && journey && !arrived ? remainingIndoorRoute(journey) : undefined;
   const map = visibleFloor && <View style={{ height: onMapData ? 0 : state.correcting ? 240 : mapHeight }}>
     <IndoorGuidanceMap onMapData={onMapData} pkg={pkg} floor={visibleFloor} images={images} journey={invalidRevision || arrived ? undefined : journey} recenter={recenter}
       correctedLocation={state.recovery && !state.recovery.inferred ? state.recovery.location.node : undefined}
-      estimate={tracker.state?.estimate} positioningDoors={correctionDoors ?? (active && positionEnabled && !positionAnchor ? doors : undefined)}
+      estimate={onMapPosition ? undefined : tracker.state?.estimate} positioningDoors={correctionDoors ?? (active && positionEnabled && !positionAnchor ? doors : undefined)}
       extraFeatures={checkpointHighlight} accessibilityMode={presentationMode === "accessibility"} onOpenSettings={() => router.push("/settings")}
       onToggleMute={() => setMuted((current) => !current)} />
   </View>;
+  const floorMonitor = pressureProfile && pressureReference && (journey || recovery) && <IndoorFloorDetectionMonitor
+    profile={pressureProfile} pkg={pkg} scope={journey?.route ?? recovery!}
+    floorId={pressureReference.floorId} pressureReference={pressureReference}
+    confirmation={automatic && journey ? 1 : 0}
+    active={active && voice.focused && voice.foreground} finished={arrived}
+    context={changingFloors && step ? step.from.kind === "elevator" ? "elevator" : "stairs" : "ordinary"}
+    report={setFloorSnapshot} />;
 
   useEffect(() => {
     if (!active || !journey || !activeMessage) { onSummary(null); return; }
@@ -538,6 +631,7 @@ function IndoorGuidance({ pkg, launch, images, combined, pressureProfile, FloorD
   if (active && journey && !arrived && !state.correcting) return <View>
     <NavigationAnnouncements message={voice.announcement} />
     <NavigationKeepAwake />
+    {floorMonitor}
     {map}
   </View>;
 
@@ -716,21 +810,14 @@ function IndoorGuidance({ pkg, launch, images, combined, pressureProfile, FloorD
             button("Confirm arrival", confirmAlreadyThere, { primary: true }) :
             button("Start indoor guidance", calculate, { primary: true, disabled: !origin })}
         </>}
-        {development && SensorStrip && (positionEnabled || indoorGps || floorSnapshot || fieldTrace.recording) && <SensorStrip
+        {SensorStrip && (positionEnabled || indoorGps || floorSnapshot || fieldTrace.recording) && <SensorStrip
           text={text} border={outline} input={{ motion: positionEnabled ? tracker.sensor : undefined, position: positionEnabled ? tracker.state : undefined,
             stepSource: tracker.stepSource, positioningTrace: tracker.traceInfo,
             floor: floorSnapshot && { status: floorSnapshot.status, sampleHz: floorSnapshot.sampleHz,
               estimate: floorSnapshot.estimate ? labelForFloor(floorSnapshot.estimate) : undefined },
             gps: indoorGps ? { status: gpsDiagnostics.status, received: gpsDiagnostics.counts.received } : undefined }} />}
-        {development && FloorDetectionPanel && pressureProfile && (journey || recovery) && <FloorDetectionPanel
-          profile={pressureProfile} pkg={pkg} scope={journey?.route ?? recovery!}
-          floorId={journey?.confirmed.floor ?? recovery!.location.node.floor}
-          automationConfirmation={automatic && journey && positionAnchor ? (journey.anchorEpoch ?? 0) + 1 : 0}
-          active={active && voice.focused && voice.foreground} finished={arrived}
-          context={changingFloors && step ? step.from.kind === "elevator" ? "elevator" : "stairs" : "ordinary"}
-          report={setFloorSnapshot} expanded={diagnostics === "floor"} toggleDiagnostics={() => toggleDiagnostics("floor")}
-          labelForFloor={labelForFloor} text={text} title={title} outline={outline} button={button} />}
-        {development && journey && (active && !arrived || arrived && (tracker.traceInfo.count > 0 || tracker.traceInfo.recording)) &&
+        {floorMonitor}
+        {SensorStrip && journey && (active && !arrived || arrived && (tracker.traceInfo.count > 0 || tracker.traceInfo.recording)) &&
           <IndoorPositioningPanel enabled={positionEnabled} setEnabled={setPositionEnabled} locked={automatic} finished={arrived}
             paused={suspendPosition} tracker={tracker} graph={graph} anchor={positionAnchor} doors={doors}
             expanded={diagnostics === "position"} toggleDiagnostics={() => toggleDiagnostics("position")}

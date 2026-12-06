@@ -65,12 +65,12 @@ const select = (overrides = {}) => selection.selectEntrance({ pkg, outdoorEntran
   outdoorPreferences: policy().outdoor, routeOutdoor: fakeOutdoor(), routeIndoor: fakeIndoor(), ...overrides });
 
 // ---- Entrance selection --------------------------------------------------------------------------------------------
-test('entrances are chosen by whole-journey time, not outdoor distance alone', async () => {
+test('entrances prioritize outdoor travel time among viable indoor routes', async () => {
   const result = await select();
   assert.equal(result.status, 'selected');
-  // West: 60 + 90 = 150; East: 100 + 20 = 120. East wins although it is farther outdoors.
-  assert.equal(result.choice.entrance.id, 'e-east');
-  assert.equal(result.choice.totalSeconds, 120);
+  // West: 60 + 90 = 150; East: 100 + 20 = 120. West is faster to reach outdoors.
+  assert.equal(result.choice.entrance.id, 'e-west');
+  assert.equal(result.choice.totalSeconds, 150, 'the ETA still includes both legs');
   const lot = result.evaluations.find((entry) => entry.entrance.id === 'e-lot');
   assert.equal(lot.reason, 'disconnected', 'a destination-only entrance never serves unrelated rooms');
 });
@@ -84,10 +84,13 @@ test('Avoid Stairs applies to both legs: outdoor entrance accessibility and the 
   assert.equal(reasons['e-west'], 'no-stair-free-route');
 });
 
-test('ties go to the shorter outdoor leg, then the entrance ID; stale results are discarded', async () => {
-  const equal = await select({ routeOutdoor: async (entrance) => ({ seconds: entrance.name === 'West Door' ? 30 : 100, meters: 1 }),
-    routeIndoor: (data, request) => ({ ...fakeIndoor()(data, request), ...(request.origin.entranceIds[0] === 'e-west' ? { totalSeconds: 90 } : { totalSeconds: 20 }) }) });
-  assert.equal(equal.choice.entrance.id, 'e-west', '30 + 90 = 120 ties 100 + 20 = 120; West has the shorter outdoor leg');
+test('equal outdoor times favor shorter indoor routes, then entrance ID; stale results are discarded', async () => {
+  const equal = await select({ routeOutdoor: async () => ({ seconds: 60, meters: 1 }) });
+  assert.equal(equal.choice.entrance.id, 'e-east', 'equal outdoor times use the indoor time');
+  const exact = await select({ routeOutdoor: async () => ({ seconds: 60, meters: 1 }),
+    routeIndoor: (data, request) => { const route = fakeIndoor()(data, request);
+      return route.status === 'route' ? { ...route, totalSeconds: 20 } : route; } });
+  assert.equal(exact.choice.entrance.id, 'e-east', 'fully equal times are deterministic by entrance ID');
   const stale = await select({ isCurrent: () => false });
   assert.equal(stale.status, 'stale');
 });
@@ -131,7 +134,7 @@ test('outdoor relaxation needs consent, reruns the whole selection, and keeps in
   assert.equal(result.policy.indoor.mode, 'shortest-time');
   assert.ok(seen.some(([name, avoid]) => name === 'West Door' && !avoid) && seen.some(([name, avoid]) => name === 'East Door' && !avoid),
     'every entrance is evaluated again with the relaxed preferences');
-  assert.equal(result.choice.entrance.id, 'e-east');
+  assert.equal(result.choice.entrance.id, 'e-west');
 });
 
 // ---- Journey state -------------------------------------------------------------------------------------------------
@@ -326,7 +329,7 @@ function harness({ avoidStairs = false, reader = true, automatic = false, pedome
     '../indoor/combined-journey': journeys, '../indoor/entrance-detection': detectionModule,
     '../indoor/automation-session': automation,
     '../indoor/private-data': { loadPrivateIndoorData: () => ({ packages: [detectionPkg], floorPlanImages: {} }) },
-    '../indoor/raw-location': { subscribeRawFixes: (listener) => { rawListeners.add(listener); return () => rawListeners.delete(listener); } },
+    '../indoor/raw-location': { ...loadIndoor('raw-location'), subscribeRawFixes: (listener) => { rawListeners.add(listener); return () => rawListeners.delete(listener); } },
   }, { __DEV__: true, Date: FakeDate, setInterval: (fn) => { const entry = { fn, live: true }; intervals.push(entry); return entry; },
     clearInterval: (entry) => { if (entry) entry.live = false; } });
   detectionHook.automaticEntry.set(automatic);
@@ -1191,10 +1194,10 @@ test('outdoor-only navigation: no detection, no listeners and no prompts', async
   assert.deepEqual(plain(s.nav.calls), [{ buildingId: 'library' }]);
 });
 
-test('private Unity Hall: entrance selection follows the whole journey and North Boyton serves only 141-143', {
-  skip: !fs.existsSync(path.join(__dirname, '../private/packages/unity-hall.json')),
+test('private Unity Hall: entrance selection finds a viable nearby entrance and North Boyton serves only 141-143', {
+  skip: !fs.existsSync(path.join(__dirname, '../src/data/unity-hall.json')),
 }, async () => {
-  const unity = require('./load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(path.join(__dirname, '../private/packages/unity-hall.json'), 'utf8')));
+  const unity = require('./load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(path.join(__dirname, '../src/data/unity-hall.json'), 'utf8')));
   const { routeIndoors } = loadIndoor('indoor-routing');
   const buildingsData = require('../src/data/wpi-buildings.json');
   const outdoor = buildingsData.find((building) => building.name === unity.outdoorBuildingName).entrances

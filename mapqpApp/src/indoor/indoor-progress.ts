@@ -132,8 +132,10 @@ export function updateIndoorProgress(state: IndoorProgress, action: Action): Ind
       // Confirmation timing is not a location measurement, so only a confirmed floor change re-anchors positioning.
       const floorChange = step.kind === "floor";
       return { ...state, journey: { ...journey, confirmed: step.kind === "board" ? journey.confirmed : step.to,
-        inferredStart: step.kind === "board" ? journey.inferredStart : undefined,
-        inferredOrigin: step.kind === "board" ? journey.inferredOrigin : false,
+        // Routine confirmations do not re-anchor the motion estimator. Keep its original anchor identity,
+        // including synthetic edge starts, until a floor change actually creates a new anchor.
+        inferredStart: floorChange ? undefined : journey.inferredStart,
+        inferredOrigin: floorChange ? false : journey.inferredOrigin,
         lastManual: step.kind === "board" ? journey.lastManual : step.to,
         ...(floorChange ? { anchorEpoch: (journey.anchorEpoch ?? 0) + 1, anchorTraversal: step.completedTraversals,
           anchorNode: step.to } : {}),

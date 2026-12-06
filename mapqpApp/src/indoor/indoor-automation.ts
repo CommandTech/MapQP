@@ -17,6 +17,8 @@ export type AutomationInput = {
   scope: string; now: number; instruction: number; boundary: number;
   kind: "horizontal" | "board" | "floor" | "arrive"; legs: AutomationLeg[];
   observation?: AutomationObservation; eligible: boolean;
+  // A location correction changes the starting offset of subsequent step spans; it is not walked movement.
+  locationCorrection?: { sequence: number; arcId: string; from: number; to: number; at: number };
   vertical?: { connector: string; moved: boolean; candidateFloor?: string; landing?: {
     floor: string; connector: string; unique: boolean; independentlyMatched: boolean; at: number; uncertainty: number;
   } };
@@ -31,6 +33,8 @@ export type AutomationState = {
   offRoute?: AutomationObservation; offCount: number; actionAt?: number;
   latest?: AutomationObservation; approachAt?: number; lastInstruction?: number;
   boardedConnector?: string;
+  correctionSequence?: number;
+  correctedOffset?: boolean;
 };
 export const initialAutomation = (scope = ""): AutomationState =>
   ({ scope, cursor: 0, offset: 0, observations: 0, offCount: 0 });
@@ -41,7 +45,7 @@ function matchMovement(state: AutomationState, legs: AutomationLeg[], spans: Dir
     if (span.to <= span.from) continue;
     const leg = legs[cursor];
     if (!leg) return { cursor, offset };
-    const entry = cursor === state.cursor && state.observations > 0 ? offset : leg.from;
+    const entry = cursor === state.cursor && (state.observations > 0 || state.correctedOffset) ? offset : leg.from;
     // Matching begins at the current occurrence and can only cross ordered, adjacent spans.
     if (span.arcId !== leg.arcId || Math.abs(span.from - entry) > .1 || span.to > leg.to + .1) return;
     offset = span.to;
@@ -57,10 +61,31 @@ export function coordinateAutomation(previous: AutomationState, input: Automatio
   let state = previous.scope === input.scope ? previous : initialAutomation(input.scope);
   const result = (reason: string, action?: AutomaticAction, announce?: boolean) => ({ state, reason, action, announce });
   if (!input.eligible) return result("Automatic navigation is paused");
+  const correction = input.locationCorrection;
+  const syncCorrection = () => {
+    if (!correction || correction.sequence === state.correctionSequence) return false;
+    const leg = input.legs[state.cursor];
+    // Only move the cursor's origin when both the matcher and the tracker were already on this exact leg.
+    // Require fresh step observations afterwards; the location fix itself never crosses a direction boundary.
+    const canSync = state.observations > 0 && leg && leg.arcId === correction.arcId &&
+      [correction.sequence, correction.from, correction.to, correction.at].every(Number.isFinite) &&
+      correction.at <= input.now && (state.lastAt === undefined || correction.at >= state.lastAt) &&
+      Math.abs(state.offset - correction.from) <= .1 && correction.to >= leg.from && correction.to < leg.to - .001;
+    state = { ...state, correctionSequence: correction.sequence, ...(canSync ? {
+      offset: correction.to, correctedOffset: true, observations: 0, latest: undefined, approachAt: undefined,
+      offRoute: undefined, offCount: 0,
+    } : {}) };
+    return !!canSync;
+  };
   const observation = input.observation;
   const fresh = observation && input.now >= observation.at && input.now - observation.at <= config.maxAgeMs &&
     Number.isFinite(observation.uncertainty) && observation.uncertainty >= 0 && observation.uncertainty <= config.maxUncertaintyMeters;
   const distinct = fresh && (state.lastAt === undefined || observation.at > state.lastAt);
+  // React can batch a step and a later location fix into one render. Match the earlier step before rebasing;
+  // conversely, rebase first when the step happened after the fix.
+  const stepBeforeCorrection = !!(distinct && correction && correction.sequence !== state.correctionSequence &&
+    observation && observation.at <= correction.at);
+  if (!stepBeforeCorrection) syncCorrection();
   let matched = false;
   if (distinct) {
     const match = observation.spans.length && observation.onRoute && matchMovement(state, input.legs, observation.spans);
@@ -75,6 +100,7 @@ export function coordinateAutomation(previous: AutomationState, input: Automatio
     }
     else if (observation.onRoute) state = { ...state, approachAt: undefined };
   }
+  if (stepBeforeCorrection && syncCorrection()) return result("Waiting for movement after a location correction");
   const act = (kind: AutomaticAction["kind"], evidence: AutomationObservation, floor?: string, doorway?: string) => {
     if (state.lastInstruction === input.instruction || (state.actionAt !== undefined && evidence.at <= state.actionAt)) {
       return result("Waiting for new evidence");
@@ -83,6 +109,13 @@ export function coordinateAutomation(previous: AutomationState, input: Automatio
     return result(kind, { kind, at: evidence.at, uncertainty: evidence.uncertainty, scope: input.scope,
       instruction: input.instruction, ...(floor ? { floor } : {}), ...(doorway ? { doorway } : {}) });
   };
+  // An unexpected corridor must also trigger rerouting when the next instruction is to board a connector.
+  // Pressure alone is not enough to locate the user during a vertical transition.
+  if (input.kind !== "floor" && fresh && observation && !observation.onRoute && state.offRoute && distinct &&
+      state.offCount >= config.rerouteObservations && observation.at - state.offRoute.at >= config.rerouteMs &&
+      observation.traveled - state.offRoute.traveled >= config.rerouteMeters + observation.uncertainty) {
+    return act("reroute", observation);
+  }
   if (input.kind === "floor") {
     const vertical = input.vertical, landing = vertical?.landing;
     if (vertical?.moved && !state.boardedConnector && state.latest?.onRoute &&
@@ -108,11 +141,6 @@ export function coordinateAutomation(previous: AutomationState, input: Automatio
     return act("board", { ...latest, at: input.now });
   }
   if (!fresh || !observation) return result("Waiting for fresh, unambiguous movement");
-  if (!observation.onRoute && state.offRoute && distinct && state.offCount >= config.rerouteObservations &&
-      observation.at - state.offRoute.at >= config.rerouteMs &&
-      observation.traveled - state.offRoute.traveled >= config.rerouteMeters + observation.uncertainty) {
-    return act("reroute", observation);
-  }
   if (!observation.onRoute || state.observations < config.observations) return result("Waiting for an ordered route approach");
   if (input.kind === "arrive") {
     const final = input.legs.at(-1), last = observation.spans.at(-1);

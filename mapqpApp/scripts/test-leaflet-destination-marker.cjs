@@ -11,9 +11,10 @@ function harness() {
   const created = [];
   const removed = [];
   const context = vm.createContext({
-    window: {},
+    window: { addEventListener() {} },
     document: {
       querySelector: () => null,
+      addEventListener() {},
     },
     L: {
       divIcon: (options) => options,
@@ -94,7 +95,7 @@ for (const accessibilityMode of [false, true]) {
     const layer = () => ({ addTo() { return this; }, setLatLng() {}, setRadius() {} });
     const map = {
       setView() { return this; }, on() {}, invalidateSize() {},
-      getBearing: () => 0, fitBounds() {}, removeLayer() {},
+      getBearing: () => 0, getZoom: () => 18, getMinZoom: () => 1, getMaxZoom: () => 22, fitBounds() {}, removeLayer() {},
       addControl(control) { controls.push(control.onAdd(this)); },
     };
     Object.assign(h.context.L, {
@@ -115,7 +116,7 @@ for (const accessibilityMode of [false, true]) {
         stopPropagation() {}, preventDefault() {},
       },
     });
-    h.context.document.getElementById = () => ({ style: {} });
+    h.context.document.getElementById = () => ({ style: {}, handlers: {} });
     h.context.window.ReactNativeWebView = { postMessage: (message) => messages.push(message) };
     h.context.setTimeout = () => 1; // Native/layout timing is outside this mock.
     h.context.map = null;
@@ -131,10 +132,10 @@ for (const accessibilityMode of [false, true]) {
       assert.equal(typeof control.handlers.click, 'function');
     }
     assert.equal(focusRequests.length, 0);
-    assert.equal(messages.length, 0);
+    assert.equal(messages.includes('OPEN_SETTINGS'), false);
     if (!accessibilityMode) {
       controls[0].handlers.click({});
-      assert.deepEqual(messages, ['OPEN_SETTINGS']);
+      assert.equal(messages.at(-1), 'OPEN_SETTINGS');
     }
   });
 }

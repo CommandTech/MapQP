@@ -18,7 +18,8 @@ export function deviationObservation(graph: PositionGraph, state: PositionState,
   config: Config = INDOOR_DEVIATION): DeviationObservation | undefined {
   if (state.status !== "estimated" || !state.estimate || state.lastMoveAt === undefined ||
       now - state.lastMoveAt > config.maxAgeMs || state.uncertaintyMeters > config.maxUncertaintyMeters ||
-      state.anchor?.nodeId !== (journey.anchorNode ?? journey.confirmed).id || graph.revision !== journey.route.revision ||
+      state.anchor?.nodeId !== (journey.inferredStart?.nodeId ?? (journey.anchorNode ?? journey.confirmed).id) ||
+      graph.revision !== journey.route.revision ||
       graph.floorId !== journey.confirmed.floor || state.estimate.floorId !== journey.confirmed.floor) return;
   if (state.candidates.length !== 1) return;
   const candidate = state.candidates[0];

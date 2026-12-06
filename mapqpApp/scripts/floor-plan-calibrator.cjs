@@ -1,8 +1,8 @@
 // DEVELOPMENT ONLY: local floor-plan calibration tool.
 //   node scripts/floor-plan-calibrator.cjs        then open http://127.0.0.1:8787
 //
-// Serves tools/floor-plan-calibrator/index.html plus your private floor plans, and saves calibrations into
-// private/packages/<building-id>.json (Phase 1 format). Listens on 127.0.0.1 only and accepts requests only for that
+// Serves tools/floor-plan-calibrator/index.html plus floor plans from assets, and saves calibrations into
+// src/data/<building-id>.json (Phase 1 format). Listens on 127.0.0.1 only and accepts requests only for that
 // host. Floor plans never leave this computer: the page loads public map tiles, but plan images are served locally.
 // The page reuses the app's own code: src/indoor/plan-alignment.ts (compiled on request) and the floor-plan layer
 // block from src/components/leaflet.html.
@@ -17,6 +17,8 @@ const { formatIndoorPackage } = require('./format-indoor-package.cjs');
 
 const APP = path.join(__dirname, '..');
 const PRIVATE = path.join(APP, 'private');
+const DATA = path.join(APP, 'src', 'data');
+const PLANS = path.join(APP, 'assets', 'floor-plans');
 const PORT = Number(process.env.CALIBRATOR_PORT || 8787);
 const EXPO_PORT = Number(process.env.EXPO_PORT || 8081);
 const KEY = /^[a-z0-9][a-z0-9-]*$/;
@@ -37,7 +39,7 @@ function pngSize(file) {
 }
 
 function readPackage(building) {
-  const file = path.join(PRIVATE, 'packages', `${building}.json`);
+  const file = path.join(DATA, `${building}.json`);
   return fs.existsSync(file) ? loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(file, 'utf8'))) : null;
 }
 
@@ -46,7 +48,7 @@ function outdoorBuildings() {
 }
 
 function state() {
-  const plansDir = path.join(PRIVATE, 'floor-plans');
+  const plansDir = PLANS;
   const buildings = fs.existsSync(plansDir) ? fs.readdirSync(plansDir).filter((name) => KEY.test(name) &&
     fs.statSync(path.join(plansDir, name)).isDirectory()).sort() : [];
   const { validateBuildingPackage } = loadIndoor('validate-building');
@@ -112,15 +114,15 @@ const server = http.createServer(async (request, response) => {
     if (request.method === 'GET' && url.pathname === '/api/state') return json(response, 200, state());
     const plan = /^\/plans\/([a-z0-9][a-z0-9-]*)\/([a-z0-9][a-z0-9-]*\.png)$/.exec(url.pathname);
     if (request.method === 'GET' && plan) {
-      const file = path.join(PRIVATE, 'floor-plans', plan[1], plan[2]);
+      const file = path.join(PLANS, plan[1], plan[2]);
       return fs.existsSync(file) ? send(response, 200, 'image/png', fs.readFileSync(file)) : send(response, 404, 'text/plain', 'Not found');
     }
     const save = /^\/api\/package\/([a-z0-9][a-z0-9-]*)$/.exec(url.pathname);
     if (request.method === 'POST' && save && request.headers['content-type']?.startsWith('application/json')) {
       const pkg = JSON.parse(await readBody(request));
       if (!pkg || pkg.schemaVersion !== 1 || pkg.buildingId !== save[1]) return json(response, 400, { error: 'Package building ID must match.' });
-      fs.mkdirSync(path.join(PRIVATE, 'packages'), { recursive: true });
-      const target = path.join(PRIVATE, 'packages', `${save[1]}.json`);
+      fs.mkdirSync(DATA, { recursive: true });
+      const target = path.join(DATA, `${save[1]}.json`);
       const existing = fs.existsSync(target) ? JSON.parse(fs.readFileSync(target, 'utf8')) : undefined;
       const stored = existing?.connections ? loadIndoor('package-format').encodeIndoorPackage(pkg) : pkg;
       fs.writeFileSync(target, existing?.connections ? formatIndoorPackage(stored) : `${JSON.stringify(stored, null, 2)}\n`);

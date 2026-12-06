@@ -1,6 +1,5 @@
 import { AUTOMATION, AUTOMATION_REVISION } from "./indoor-automation";
 
-const development = typeof __DEV__ !== "undefined" && __DEV__;
 export const FIELD_EVENT_LIMIT = 12000;
 export const FIELD_ANNOTATION_LIMIT = 512;
 type Entry = { at: number; channel: string; data: unknown };
@@ -29,10 +28,10 @@ const listeners = new Set<() => void>();
 const traceListeners = new Set<() => void>();
 const notify = (group: Set<() => void>) => { for (const listener of group) listener(); };
 export const automationSession = {
-  get: () => development && enabled,
+  get: () => enabled,
   subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
   set(value: boolean) {
-    if (!development || value === enabled) return;
+    if (value === enabled) return;
     enabled = value;
     recordAutomation("opt-in", value);
     notify(listeners);
@@ -46,12 +45,12 @@ export const automationTrace = {
   get: () => info,
   subscribe(listener: () => void) { traceListeners.add(listener); return () => { traceListeners.delete(listener); }; },
   configure(value: Partial<Setup>) {
-    if (!development || events.length) return;
+    if (events.length) return;
     setup = { ...setup, ...value };
     publish(false);
   },
   start() {
-    if (!development || info.recording || events.length) return;
+    if (info.recording || events.length) return;
     clock = { monotonicMs: performance.now(), wallMs: Date.now(), timezoneOffsetMinutes: new Date().getTimezoneOffset() };
     events = [{ at: clock.monotonicMs, channel: "opt-in", data: enabled }];
     for (const [watchId, state] of gpsWatches) events.push({
@@ -70,7 +69,7 @@ export const automationTrace = {
   },
   elapsed: () => clock ? Math.max(0, (stoppedAt ?? performance.now()) - clock.monotonicMs) : 0,
   annotate(kind: Annotation["kind"], note?: string, index = next) {
-    if (!development || !info.recording || annotations.length >= FIELD_ANNOTATION_LIMIT) return;
+    if (!info.recording || annotations.length >= FIELD_ANNOTATION_LIMIT) return;
     const checkpoint = setup.scenario?.checkpoints[index];
     if ((kind === "checkpoint" || kind === "skip") && !checkpoint) return;
     annotations.push({ at: performance.now(), kind, checkpoint: checkpoint?.id, note: note?.trim().slice(0, 240) || undefined });
@@ -90,14 +89,13 @@ export const automationTrace = {
       annotationsAtLimit: annotations.length >= FIELD_ANNOTATION_LIMIT, annotationLimit: FIELD_ANNOTATION_LIMIT, annotations } }),
 };
 export const automationRecording = () => info.recording;
-// Running development GPS watches that are not stopped, so a diagnostic watch can avoid overlapping another.
+// Running GPS watches that are not stopped, so a diagnostic watch can avoid overlapping another.
 export const activeGpsWatches = () => [...gpsWatches.values()].filter(watch => watch.status !== "watch-error").length;
 export const activeGpsOwners = () => [...new Set([...gpsWatches.values()]
   .filter(watch => watch.status !== "watch-error").map(watch => watch.owner))];
-// Owner: which screen or feature holds the native location watch (development trace only).
+// Owner: which screen or feature holds the native location watch (diagnostic trace only).
 export type GpsWatchOwner = "outdoor-journey" | "landing-warm-up" | "indoor-diagnostics";
 export function fieldGpsWatch(owner: GpsWatchOwner = "outdoor-journey") {
-  if (!development) return undefined;
   const watchId = ++gpsSequence;
   let detail: object | undefined = { owner };
   return (status: string, update?: object) => {

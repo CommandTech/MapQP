@@ -1,4 +1,5 @@
 import type { IndoorReviewLayers } from "../indoor/review-layers";
+import type { IndoorMapPosition } from "../indoor/indoor-map-position";
 import { createPositionInterpolator } from "../utils/position-interpolation";
 import { useSettings } from "../context/settings-context";
 import { useFocusEffect } from "expo-router";
@@ -40,6 +41,7 @@ type LocationMapProps = {
   longitude: number;
   userLatitude?: number;
   userLongitude?: number;
+  userLocationAvailable?: boolean;
   accuracy: number;
   speed?: number | null;
   positionHeading?: number | null;
@@ -62,6 +64,7 @@ type LocationMapProps = {
   indoorReviewLayers?: IndoorReviewLayers;
   manualIndoor?: boolean;
   trackUserIndoors?: boolean;
+  indoorPosition?: IndoorMapPosition;
   indoorRecenter?: { lat: number; lng: number; key: number };
   onIndoorOverlayEvent?: (event: IndoorOverlayEvent) => void;
 };
@@ -72,6 +75,7 @@ export default function LocationMap({
   longitude,
   userLatitude,
   userLongitude,
+  userLocationAvailable = true,
   accuracy,
   speed,
   positionHeading,
@@ -86,6 +90,7 @@ export default function LocationMap({
   indoorReviewLayers,
   manualIndoor = false,
   trackUserIndoors = false,
+  indoorPosition,
   indoorRecenter,
   onIndoorOverlayEvent,
   onUserDragged,
@@ -214,24 +219,39 @@ export default function LocationMap({
     `);
   }, [accessibilityLoaded, reduceMotionEnabled]);
 
-  const currentMarkerLat = userLatitude ?? latitude;
-  const currentMarkerLng = userLongitude ?? longitude;
+  const indoorEstimate = manualIndoor && trackUserIndoors ? indoorPosition : undefined;
+  const hasUserLocation = !!indoorEstimate || userLocationAvailable;
+  const currentMarkerLat = indoorEstimate?.latitude ?? userLatitude ?? latitude;
+  const currentMarkerLng = indoorEstimate?.longitude ?? userLongitude ?? longitude;
+  // Zero from the navigation screen means the GPS provider did not report an accuracy; leave the circle hidden.
+  const markerAccuracy = indoorEstimate?.accuracy ?? accuracy;
   const motionScript = `
     if (window.updateMotionSample) window.updateMotionSample(${JSON.stringify({
       latitude: currentMarkerLat, longitude: currentMarkerLng,
-      accuracy, speed, heading: positionHeading != null && positionHeading >= 0 ? positionHeading : heading,
+      accuracy: markerAccuracy, speed: indoorEstimate ? null : speed,
+      heading: indoorEstimate ? null : positionHeading != null && positionHeading >= 0 ? positionHeading : heading,
       timestamp: positionTimestamp,
-    })}, ${JSON.stringify(route?.geometry ?? null)}, ${smoothPosition});
+    })}, ${JSON.stringify(route?.geometry ?? null)}, ${smoothPosition && !manualIndoor});
     true;
   `;
   useEffect(() => {
-    if ((!manualIndoor || trackUserIndoors) && camera.ready) webViewRef.current?.injectJavaScript(motionScript);
-  }, [motionScript, camera.ready, manualIndoor, trackUserIndoors]);
+    if (camera.ready) webViewRef.current?.injectJavaScript(`window.setUserLocationAvailable && window.setUserLocationAvailable(${hasUserLocation}); true;`);
+  }, [camera.ready, hasUserLocation]);
+
+  useEffect(() => {
+    if (hasUserLocation && (!manualIndoor || trackUserIndoors) && camera.ready) webViewRef.current?.injectJavaScript(motionScript);
+  }, [motionScript, camera.ready, manualIndoor, trackUserIndoors, hasUserLocation]);
 
   useEffect(() => {
     if (!camera.ready) return;
     webViewRef.current?.injectJavaScript(`window.setIndoorRouteTracking && window.setIndoorRouteTracking(${manualIndoor && trackUserIndoors}); true;`);
   }, [camera.ready, manualIndoor, trackUserIndoors]);
+
+  const indoorPositionJson = JSON.stringify(manualIndoor && trackUserIndoors ? indoorPosition ?? null : null);
+  useEffect(() => {
+    if (!camera.ready) return;
+    webViewRef.current?.injectJavaScript(`window.setIndoorRoutePosition && window.setIndoorRoutePosition(${indoorPositionJson}); true;`);
+  }, [camera.ready, indoorPositionJson]);
 
   // Indoor floor plan. Nothing is sent unless an overlay has been provided, so outdoor-only maps are unaffected.
   const overlayShown = useRef(false);
@@ -328,12 +348,13 @@ export default function LocationMap({
           ${longitude},
           ${currentMarkerLat},
           ${currentMarkerLng},
-          ${accuracy},
+          ${markerAccuracy},
           ${JSON.stringify(route || null)},
           ${accessibilityMode},
           ${manualIndoor && !trackUserIndoors}
         );
       }
+      window.setUserLocationAvailable && window.setUserLocationAvailable(${hasUserLocation});
       setTimeout(function() {
         if (window.map) {
           window.map.invalidateSize();
@@ -342,11 +363,11 @@ export default function LocationMap({
       true;
     `);
     webViewRef.current?.injectJavaScript(controlPositionScript);
-    webViewRef.current?.injectJavaScript(motionScript);
+    if (hasUserLocation) webViewRef.current?.injectJavaScript(motionScript);
   };
 
-  const latestPosition = useRef({ currentMarkerLat, currentMarkerLng, accuracy, route });
-  latestPosition.current = { currentMarkerLat, currentMarkerLng, accuracy, route };
+  const latestPosition = useRef({ currentMarkerLat, currentMarkerLng, accuracy: markerAccuracy, route });
+  latestPosition.current = { currentMarkerLat, currentMarkerLng, accuracy: markerAccuracy, route };
 
   /**
    * Preview a newly selected destination, then switch to
@@ -455,13 +476,13 @@ export default function LocationMap({
         window.updateMap(
           ${currentMarkerLat},
           ${currentMarkerLng},
-          ${accuracy},
+          ${markerAccuracy},
           ${JSON.stringify(route || null)}
         );
       }
       true;
     `);
-  }, [currentMarkerLat, currentMarkerLng, accuracy, route, manualIndoor, trackUserIndoors]);
+  }, [currentMarkerLat, currentMarkerLng, markerAccuracy, route, manualIndoor, trackUserIndoors]);
 
   if (!mapUri) {
     return <View style={[styles.container, mapBackground]} />;

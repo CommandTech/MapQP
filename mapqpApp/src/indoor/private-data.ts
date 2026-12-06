@@ -1,8 +1,5 @@
-// Development access to private building data (real packages and floor plans in mapqpApp/private/).
-//
-// Exclusion from production does not depend on __DEV__: "mapqp-private" resolves to an empty stub unless the
-// developer opted in for a non-production bundle (scripts/private-data-resolver.cjs), and production exports are
-// checked by scripts/check-private-data-export.cjs. The __DEV__ guard here is an extra layer.
+// Indoor building packages and floor plans are available in both development and release builds.
+// Diagnostic tools require an explicit opt-in in any build.
 import wpiBuildings from "../data/wpi-buildings.json";
 import type { BuildingPackage, Floor, OutdoorBuilding } from "./building-types";
 import { getPlanAlignment, type PlanAlignment } from "./plan-alignment";
@@ -18,17 +15,13 @@ type PrivateData = {
   PositioningSession?: typeof import("../components/indoor-positioning-session").default;
   SensorStrip?: typeof import("../components/indoor-sensor-strip").default;
 };
-const EMPTY: PrivateData = { packages: [], floorPlanImages: {} };
-
 export function loadPrivateIndoorData(): PrivateData {
-  if (typeof __DEV__ === "undefined" || !__DEV__) return EMPTY;
   return require("mapqp-private") as PrivateData;
 }
 
-// Whether the development-only indoor floor review can be offered: a development bundle that was started with private
-// building data (MAPQP_PRIVATE_DATA=1). Production bundles always get the empty stub, and __DEV__ is false there.
+// Floor review is independent of indoor navigation availability.
 export function indoorReviewAvailable(): boolean {
-  return typeof __DEV__ !== "undefined" && __DEV__ && loadPrivateIndoorData().packages.length > 0;
+  return loadPrivateIndoorData().packages.length > 0;
 }
 
 export const outdoorBuildings = wpiBuildings as OutdoorBuilding[];

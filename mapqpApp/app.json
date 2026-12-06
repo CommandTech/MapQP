@@ -14,6 +14,7 @@
         "NSSpeechRecognitionUsageDescription": "Allow $(PRODUCT_NAME) to use speech recognition for finding WPI buildings.",
         "NSMicrophoneUsageDescription": "Allow $(PRODUCT_NAME) to access your microphone for voice search.",
         "NSLocationWhenInUseUsageDescription": "Allow $(PRODUCT_NAME) to use your precise location for campus routing.",
+        "NSMotionUsageDescription": "Allow $(PRODUCT_NAME) to use motion and steps to follow your progress indoors.",
         "NSPhotoLibraryUsageDescription": "This should not be requested..."
       }
     },
@@ -29,9 +30,7 @@
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.ACCESS_COARSE_LOCATION"
-      ],
-      "blockedPermissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACTIVITY_RECOGNITION"
       ]
     },
@@ -80,6 +79,7 @@
       ],
       "expo-notifications",
       "./plugins/with-short-cmake-paths",
+      "./plugins/with-indoor-bundle-inputs",
       "./plugins/with-upload-signing",
       "./plugins/with-android-application-id"
     ],
@@ -88,14 +88,18 @@
       "reactCompiler": true
     },
     "extra": {
-      "router": {},
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
       "SERVER_IP": "10.0.2.2",
       "PORT": "8000",
       "PUBLIC_KEY": "-----BEGIN PUBLIC KEY-----\\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1/Ja1wzjo5S8YFIuWJzpe+3962m/Awk8bU0N6JLu2AL4l2j7VmCeTZ1VNL5mkhg6p2nUX3rL/TODGwYn/Ni6S06PjLgqcoCnGgk5QIkeWCwkRy2IGq7Gh5yzu2pl3f3EdIGv1Ztv4Rb2UwkvG/xZs7BNG4LVeVXcGpfpocNipUYk6rPMo1d2qOpaKyARHWIySLE+1LMIidqC8y001BuseT71uVgdCVszeaCX4ekAIi+EtnT9Z5PuQ7CoGUqP42COfFhqDe9jtVsnzhHETp7RWb1ypnGtg4In5+NMQwIRGHklI7q06B3u8dTjdhWzraici+EdQaZ9kq9pd8OUkTaF+wIDAQAB\\n-----END PUBLIC KEY-----",
       "AUTHORITY": "https://login.microsoftonline.com/589c76f5-ca15-41f9-884b-55ec15a0672a",
       "CLIENT_ID": "e3f4b793-f667-499a-9c43-908bb2dcab89",
       "eas": {
-        "projectId": "2c0f1be9-f804-498c-abb1-44dc68982e2f"
+        "projectId": "7ba46ef8-c8c4-4848-9d36-e8b75dbe5413"
       }
     }
   }

@@ -502,7 +502,7 @@ export function getMotionHeading(fix: MotionFix, previous?: MotionFix | null): n
   if (!previous || (previous.accuracy ?? Infinity) > 20) return;
   const elapsed = fix.timestamp - previous.timestamp;
   const moved = distanceBetween(previous.latitude, previous.longitude, fix.latitude, fix.longitude);
-  if (elapsed <= 0 || elapsed > 30000 || moved < Math.max(4, fix.accuracy ?? 0, previous.accuracy ?? 0)) return;
+  if (elapsed <= 0 || elapsed >= 10000 || moved < Math.max(4, fix.accuracy ?? 0, previous.accuracy ?? 0)) return;
   return course(previous, fix);
 }
 

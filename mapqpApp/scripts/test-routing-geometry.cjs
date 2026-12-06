@@ -46,8 +46,9 @@ test('travel direction favors the forward loop and has a separate cache entry an
 test('motion heading ignores stationary phone direction and noisy or stale movement', () => {
   const { getMotionHeading } = context.exports;
   const start = { latitude: 0, longitude: 0, accuracy: 3, timestamp: 1000 };
-  const end = { ...start, longitude: 0.0001, timestamp: 11000, heading: 270, speed: 0 };
+  const end = { ...start, longitude: 0.0001, timestamp: 10999, heading: 270, speed: 0 };
   assert.equal(getMotionHeading(end, start), 90);
+  assert.equal(getMotionHeading({ ...end, timestamp: 11000 }, start), undefined);
   assert.equal(getMotionHeading({ ...end, speed: 1 }), 270);
   assert.equal(getMotionHeading({ ...end, accuracy: 30 }, start), undefined);
   assert.equal(getMotionHeading({ ...end, timestamp: 40000 }, start), undefined);

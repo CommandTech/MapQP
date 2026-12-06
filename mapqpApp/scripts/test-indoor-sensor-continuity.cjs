@@ -10,7 +10,7 @@ const { compareSensorContinuity } = require('./compare-indoor-sensor-continuity.
 const root = path.join(__dirname, '../private');
 const files = {
   trace: path.join(root, 'traces/2026-12-04_VAL_uh-b-alternate_held_r01.json'),
-  pkg: path.join(root, 'packages/unity-hall.json'),
+  pkg: path.join(__dirname, '../src/data/unity-hall.json'),
   profile: path.join(root, 'pressure-profiles/unity-hall.json'),
 };
 const available = Object.values(files).every(file => fs.existsSync(file));

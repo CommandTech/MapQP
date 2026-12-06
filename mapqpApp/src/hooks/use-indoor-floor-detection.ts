@@ -1,12 +1,12 @@
-import Constants, { ExecutionEnvironment } from "expo-constants";
 import { Barometer } from "expo-sensors";
 import { useEffect, useRef, useState } from "react";
-import { AppState, Platform, Share } from "react-native";
+import { AppState, Share } from "react-native";
 import { recordAutomation } from "../indoor/automation-session";
 import {
   FLOOR_DETECTION, FLOOR_TRACE_LIMIT, floorTraceEntry, initialFloorState, updateFloorDetection,
   type FloorContext, type FloorEvent, type FloorState, type FloorTrace, type PressureProfile,
 } from "../indoor/indoor-floor-detection";
+import type { FloorPressureReference } from "../indoor/pressure-floor-reference";
 
 type Anchor = { scope: object; key: string; profile: PressureProfile };
 const sameAnchor = (a?: Anchor, b?: Anchor) => !!a && !!b && a.scope === b.scope && a.key === b.key && a.profile === b.profile;
@@ -15,10 +15,15 @@ const now = () => performance.now();
 // The barometer subscription follows the route scope while detection is active. A floor confirmation is an anchor
 // event inside it, so horizontal progress and elevator boarding keep the baseline. After an interruption the
 // same anchor resumes with the baseline it had, and the missing interval stays unclassified.
-export function useIndoorFloorDetection({ active, profile, scope, floorId, confirmation, context }: {
+export function useIndoorFloorDetection({ active, profile, scope, floorId, confirmation, context, pressureReference }: {
   active: boolean; profile?: PressureProfile; scope: object; floorId: string; confirmation: number; context: FloorContext;
+  pressureReference?: FloorPressureReference;
 }) {
-  const key = `${floorId}:${confirmation}`;
+  const reference = pressureReference?.buildingId === profile?.buildingId &&
+    pressureReference?.revision === profile?.mappingRevision && pressureReference?.floorId === floorId &&
+    Date.now() >= pressureReference.at && Date.now() - pressureReference.at <= FLOOR_DETECTION.anchorMaxAgeMs
+    ? pressureReference : undefined;
+  const key = `${floorId}:${confirmation}:${reference?.at ?? ""}`;
   const latest = useRef<Anchor | undefined>(undefined);
   latest.current = active && profile && confirmation !== 0 ? { scope, key, profile } : undefined;
   const applied = useRef<Anchor | undefined>(undefined);
@@ -27,6 +32,8 @@ export function useIndoorFloorDetection({ active, profile, scope, floorId, confi
   contextRef.current = context;
   const floorRef = useRef(floorId);
   floorRef.current = floorId;
+  const pressureRef = useRef(reference);
+  pressureRef.current = reference;
   const send = useRef<((event: FloorEvent) => void) | undefined>(undefined);
   const reanchor = useRef<(() => void) | undefined>(undefined);
   const [published, setPublished] = useState<{ anchor: Anchor; state: FloorState }>();
@@ -63,7 +70,7 @@ export function useIndoorFloorDetection({ active, profile, scope, floorId, confi
         reachedLimit = trace.current.entries.length >= FLOOR_TRACE_LIMIT;
         if (reachedLimit) recording.current = false;
       }
-      if (next.status !== prior.status || next.estimatedFloor !== prior.estimatedFloor ||
+      if (next.status !== prior.status || next.estimatedFloor !== prior.estimatedFloor || next.displayFloor !== prior.displayFloor ||
           event.type === "anchor" || event.type === "resume" || event.at - lastPublishedAt >= 750) {
         lastPublishedAt = event.at;
         setPublished({ anchor, state: next });
@@ -76,7 +83,10 @@ export function useIndoorFloorDetection({ active, profile, scope, floorId, confi
       if (stopped || !anchor || sameAnchor(applied.current, anchor)) return false;
       applied.current = anchor;
       recordAutomation("pressure-session", { phase: "anchored", key: anchor.key });
-      put({ type: "anchor", floorId: floorRef.current, at: now() });
+      const at = now();
+      const reference = pressureRef.current;
+      put({ type: "anchor", floorId: floorRef.current, at, pressure: reference?.pressure,
+        pressureAt: reference ? at - (Date.now() - reference.at) : undefined });
       put({ type: "context", context: contextRef.current, at: now() });
       return true;
     };
@@ -107,9 +117,7 @@ export function useIndoorFloorDetection({ active, profile, scope, floorId, confi
     reanchor.current = applyAnchor;
     send.current = event => { if (current()) put(event); };
     const subscribe = async () => {
-      // The current standalone iOS config has no motion usage description. Use Expo Go there.
-      if ((Platform.OS !== "android" && (Platform.OS !== "ios" || Constants.executionEnvironment !== ExecutionEnvironment.StoreClient)) ||
-          !(await Barometer.isAvailableAsync())) {
+      if (!(await Barometer.isAvailableAsync())) {
         if (current()) put({ type: "unavailable", at: now() });
         return;
       }

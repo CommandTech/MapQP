@@ -12,7 +12,7 @@ export default function AutomaticNavigationControl({ text, border, status, reaso
   const enabled = useSyncExternalStore(automationSession.subscribe, automationSession.get, () => false);
   const traceInfo = useSyncExternalStore(automationTrace.subscribe, automationTrace.get, automationTrace.get);
   const [expanded, setExpanded] = useState(() => automationTrace.get().recording);
-  const privateData = expanded && typeof __DEV__ !== "undefined" && __DEV__ ? loadPrivateIndoorData() : undefined;
+  const privateData = expanded ? loadPrivateIndoorData() : undefined;
   const FieldPanel = privateData?.FieldPanel;
   const control: DiagnosticButton = button ?? ((label, onPress, options) =>
     <Pressable accessibilityRole="button" disabled={options?.disabled} onPress={onPress}

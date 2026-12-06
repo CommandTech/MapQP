@@ -1,7 +1,7 @@
 // Entrance selection for combined outdoor-to-indoor journeys (Phase 7).
 //
-// Every mapped entrance is scored by the whole journey: outdoor walking time to the entrance plus the indoor route's
-// total time (walking, stair/elevator connectors and elevator allowances). An entrance must satisfy both legs' policies.
+// Prefer the quickest outdoor route to an entrance with a usable indoor route. Indoor travel time breaks outdoor ties;
+// the total estimate still includes both legs. An entrance must satisfy both legs' policies.
 // Nothing here relaxes a restriction: callers decide whether to ask for consent and run the selection again.
 import type { BuildingPackage, Entrance } from "./building-types";
 import type { IndoorEndpoint, IndoorRoute, IndoorRouteOptions, IndoorRouteRequest, IndoorRoutingResult } from "./indoor-routing";
@@ -94,9 +94,9 @@ export async function selectEntrance(input: SelectionInput): Promise<EntranceSel
     evaluations.push({ entrance: candidate.entrance, outdoor: candidate.outdoor, leg: "both", outdoorSeconds: leg.seconds,
       indoorSeconds: candidate.indoorRoute.totalSeconds, totalSeconds });
     const choice = { ...candidate, outdoorSeconds: leg.seconds, outdoorMeters: leg.meters, totalSeconds };
-    // Lowest whole-journey time; ties go to the shorter outdoor leg, then the entrance ID (already sorted).
-    if (!best || totalSeconds < best.totalSeconds - 1e-9 ||
-        (Math.abs(totalSeconds - best.totalSeconds) <= 1e-9 && leg.seconds < best.outdoorSeconds - 1e-9)) best = choice;
+    // Shortest outdoor journey first; ties use indoor time, then the entrance ID (already sorted).
+    if (!best || leg.seconds < best.outdoorSeconds - 1e-9 ||
+        (Math.abs(leg.seconds - best.outdoorSeconds) <= 1e-9 && totalSeconds < best.totalSeconds - 1e-9)) best = choice;
   });
   return best ? { status: "selected", choice: best, evaluations } : { status: "none", evaluations, indoorFeasible };
 }

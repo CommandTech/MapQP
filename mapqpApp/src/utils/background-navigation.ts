@@ -6,6 +6,7 @@ import { Alert, AppState, Platform } from "react-native";
 import { getBackgroundGuidance, type BackgroundRoute } from "./background-guidance";
 import { saveBackgroundRoutingGraph, updateBackgroundRoute } from "./background-rerouting";
 import { updateNavigationNotification, clearNavigationNotification, addNavigationExitListener, isNavigationExitRequested } from "../../modules/navigation-notification";
+import { isFreshGpsFix } from "../indoor/raw-location";
 
 const TASK = "mapqp-navigation-location";
 const KEY = "mapqp-background-route-v1";
@@ -52,7 +53,7 @@ if (Platform.OS !== "web") {
     let route: BackgroundRoute = JSON.parse(saved);
     if (Date.now() > route.expiresAt) { await stop(); return; }
     const location = data.locations[data.locations.length - 1];
-    if (Date.now() - location.timestamp > 30000 || (location.coords.accuracy ?? Infinity) > 30) return;
+    if (!isFreshGpsFix(location) || (location.coords.accuracy ?? Infinity) > 30) return;
     if (AppState.currentState !== "active") {
       route = await updateBackgroundRoute(route, { ...location.coords, timestamp: location.timestamp });
       // Exit can be requested natively while a replacement route is calculated.

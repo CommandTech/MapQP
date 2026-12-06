@@ -48,15 +48,23 @@ export function automationRoute(pkg: BuildingPackage, graph: PositionGraph, jour
 export function inferredRecovery(pkg: BuildingPackage, graph: PositionGraph, position: PositionState) {
   const candidate = position.candidates.length === 1 ? position.candidates[0] : undefined;
   const arc = candidate && graph.arcs.get(candidate.arcId);
-  if (!candidate || !arc || arc.rooms?.length || candidate.offset <= .05 || candidate.offset >= arc.meters - .05) return;
+  if (!candidate || !arc || arc.rooms?.length || !position.estimate || position.status !== "estimated" || position.needsAnchor) return;
   const [index, direction] = candidate.arcId.split(":");
   const edgeIndex = Number(index);
   const edge = pkg.edges[edgeIndex];
   if (!edge || (edge.kind !== "walk" && edge.kind !== "ramp")) return;
-  const endpoint: ConfirmedIndoorOrigin = { kind: "edge", buildingId: pkg.buildingId, revision: pkg.revision,
-    floorId: graph.floorId, edgeIndex, offsetMeters: direction === "r" ? arc.meters - candidate.offset : candidate.offset,
-    direction: direction === "r" ? "reverse" : "forward" };
-  const anchor: PositionAnchor = { nodeId: arc.from.id, directionId: arc.id, offsetMeters: candidate.offset,
+  // Heading describes how the user arrived, not which way they may leave. Let the route planner choose
+  // either permitted direction (including turning around) while still enforcing one-way edges.
+  const node = candidate.offset <= .05 ? arc.from : candidate.offset >= arc.meters - .05 ? arc.to : undefined;
+  const endpoint: ConfirmedIndoorOrigin = node
+    ? { kind: "node", buildingId: pkg.buildingId, revision: pkg.revision, floorId: graph.floorId, nodeId: node.id,
+        uncertaintyMeters: position.uncertaintyMeters }
+    : { kind: "edge", buildingId: pkg.buildingId, revision: pkg.revision,
+        floorId: graph.floorId, edgeIndex, offsetMeters: direction === "r" ? arc.meters - candidate.offset : candidate.offset,
+        uncertaintyMeters: position.uncertaintyMeters };
+  if (node) return { endpoint, anchor: { nodeId: node.id, uncertaintyMeters: position.uncertaintyMeters } };
+  const anchor: PositionAnchor = { nodeId: edge.from, edge: { edgeIndex,
+      offsetMeters: direction === "r" ? arc.meters - candidate.offset : candidate.offset },
     uncertaintyMeters: position.uncertaintyMeters };
   return { endpoint, anchor };
 }

@@ -14,7 +14,7 @@ export async function updateBackgroundRoute(route: BackgroundRoute,
   fix: MotionFix) {
   const travelHeading = getMotionHeading(fix, route.motionFix);
   if ((fix.accuracy ?? Infinity) <= 20 && (!route.motionFix ||
-      fix.timestamp - route.motionFix.timestamp > 30000 || travelHeading !== undefined)) route.motionFix = fix;
+      fix.timestamp - route.motionFix.timestamp >= 10000 || travelHeading !== undefined)) route.motionFix = fix;
   if (getBackgroundGuidance(route, fix.latitude, fix.longitude).key !== "off-route") {
     route.offRouteSamples = 0;
     route.rerouteFailed = false;

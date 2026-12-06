@@ -287,7 +287,7 @@ function derive(config, { privateRoot = PRIVATE, log = console.log } = {}) {
   const nearestOnFootprint = pointIndex(footprintPoints);
 
   const floors = config.floors.map((floor) => {
-    const file = path.join(privateRoot, 'floor-plans', `${floor.asset}.png`);
+    const file = path.join(path.dirname(privateRoot), 'assets', 'floor-plans', `${floor.asset}.png`);
     const image = decodePng(file);
     const features = Object.fromEntries(Object.entries(floor.features).map(([name, near]) => {
       const kind = config.sharedFeatures[name];
@@ -362,7 +362,7 @@ function derive(config, { privateRoot = PRIVATE, log = console.log } = {}) {
       ...toLatLng(apply(floor.transform, flip(entrance.px))) };
   });
   const generatedIds = new Set(entranceNodes.map((node) => node.id));
-  const target = path.join(privateRoot, 'packages', `${config.buildingId}.json`);
+  const target = path.join(path.dirname(privateRoot), 'src', 'data', `${config.buildingId}.json`);
   const existingData = fs.existsSync(target) ? JSON.parse(fs.readFileSync(target, 'utf8')) : undefined;
   const existing = existingData ? loadIndoor('package-format').decodeIndoorPackage(existingData) : undefined;
   const pkg = {

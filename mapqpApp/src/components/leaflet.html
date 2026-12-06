@@ -296,28 +296,47 @@
     var indoorRouteFix = null;
     function trackedIndoorLayers(layers) {
       if (!indoorRouteTracking || !indoorRouteFix || !layers || !layers.route ||
-          !isFinite(indoorRouteFix.accuracy) || indoorRouteFix.accuracy <= 0 || indoorRouteFix.accuracy > 15) return layers;
+          !isFinite(indoorRouteFix.accuracy) || indoorRouteFix.accuracy < 0 || indoorRouteFix.accuracy > 8 ||
+          !Number.isSafeInteger(indoorRouteFix.edgeIndex)) return layers;
       var fix = indoorRouteFix;
+      // Match the estimator's mapped edge, never just a nearby line. If an edge occurs more than once, it is
+      // impossible to tell which traversal this position belongs to without additional journey evidence.
+      var matches = 0;
+      layers.route.forEach(function(feature) {
+        if (feature.type !== 'line' || !feature.edgeIndexes || feature.edgeIndexes.length !== feature.points.length - 1) return;
+        feature.edgeIndexes.forEach(function(index) { if (index === fix.edgeIndex) matches++; });
+      });
+      if (matches !== 1) return layers;
       var changed = false;
       var result = [];
       layers.route.forEach(function(feature) {
-        if (changed || feature.type !== 'line' || feature.completed || feature.points.length < 2) {
+        if (changed || feature.type !== 'line' || feature.completed || feature.points.length < 2 ||
+            !feature.edgeIndexes || feature.edgeIndexes.length !== feature.points.length - 1) {
           result.push(feature); return;
         }
         var geometry = feature.points.map(function(point) { return [point.lat, point.lng]; });
-        var split = splitRouteAtUser(fix.lat, fix.lng, geometry);
-        var snapped = split.remaining[0];
+        var segment = feature.edgeIndexes.indexOf(fix.edgeIndex);
+        if (segment < 0) { result.push(feature); return; }
+        var snapped = getClosestPointOnSegment([fix.lat, fix.lng], geometry[segment], geometry[segment + 1]).point;
         if (!snapped || map.distance([fix.lat, fix.lng], snapped) > 10) { result.push(feature); return; }
         changed = true;
         function points(values) { return values.map(function(point) { return { lat: point[0], lng: point[1] }; }); }
-        if (split.traversed.length > 1) result.push({ type: 'line', points: points(split.traversed), completed: true });
-        if (split.remaining.length > 1) result.push({ type: 'line', points: points(split.remaining) });
+        var traversed = geometry.slice(0, segment + 1).concat([snapped]);
+        var remaining = [snapped].concat(geometry.slice(segment + 1));
+        if (traversed.length > 1) result.push({ type: 'line', points: points(traversed), completed: true });
+        if (remaining.length > 1) result.push({ type: 'line', points: points(remaining) });
       });
       return changed ? Object.assign({}, layers, { route: result }) : layers;
     }
     window.setIndoorRouteTracking = function(enabled) {
       indoorRouteTracking = !!enabled;
       if (!enabled) indoorRouteFix = null;
+      if (map && indoorSourceLayers) window.setIndoorReviewLayers(indoorSourceLayers, true);
+    };
+    window.setIndoorRoutePosition = function(position) {
+      indoorRouteFix = position && isFinite(position.latitude) && isFinite(position.longitude) &&
+        isFinite(position.accuracy) && position.accuracy >= 0
+        ? { lat: position.latitude, lng: position.longitude, accuracy: position.accuracy, edgeIndex: position.edgeIndex } : null;
       if (map && indoorSourceLayers) window.setIndoorReviewLayers(indoorSourceLayers, true);
     };
     window.setIndoorReviewLayers = function(layers, fromFix) {
@@ -777,7 +796,7 @@
             reply(command === 'zoom-in' ? 'Maximum zoom reached.' : 'Minimum zoom reached.'); return;
           }
         } else if (command === 'recenter') {
-          if (!marker) { reply('Current location is unavailable.'); return; }
+          if (!marker || !userLocationAvailable) { reply('Current location is unavailable.'); return; }
           targetCenter = marker.getLatLng();
         } else {
           var size = map.getSize();
@@ -950,7 +969,7 @@
                 'HEADING_LOCKED'
               );
 
-              map.setView(marker.getLatLng(), 32, {
+              if (marker && userLocationAvailable) map.setView(marker.getLatLng(), 32, {
                 animate: !window.reduceMotionEnabled
               });
             } else {
@@ -1159,7 +1178,7 @@
         );
       }
 
-      if (focused && marker && map) {
+      if (focused && marker && map && userLocationAvailable) {
         map.setView(marker.getLatLng(), 32, {
           animate: !window.reduceMotionEnabled
         });
@@ -1251,6 +1270,7 @@
      */
     // Display-only estimates: never sent to the native routing/speech hook.
     var motionTimer = null;
+    var userLocationAvailable = true;
     var motionEnabled = false;
     var motionTimestamp = null;
     var motionDeadline = 0;
@@ -1270,8 +1290,14 @@
       motionTimestamp = null;
       if (window.positionInterpolator) window.positionInterpolator.reset();
     }
+    window.setUserLocationAvailable = function(available) {
+      userLocationAvailable = !!available;
+      if (!userLocationAvailable) stopMotion();
+      if (marker) marker.setStyle({ opacity: userLocationAvailable ? 1 : 0, fillOpacity: userLocationAvailable ? 1 : 0 });
+      if (circle) circle.setStyle({ opacity: userLocationAvailable ? 1 : 0, fillOpacity: userLocationAvailable ? 0.3 : 0 });
+    };
     window.updateMotionSample = function(fix, geometry, enabled) {
-      if (!window.positionInterpolator) return;
+      if (!userLocationAvailable || !window.positionInterpolator) return;
       if (!enabled || document.hidden) {
         stopMotion();
         drawMotionPosition([fix.latitude, fix.longitude]);
@@ -1314,18 +1340,13 @@
       if (!map || manualIndoorMap) return;
 
       var userLatLng = [userLat, userLng];
-      if (indoorRouteTracking) {
-        indoorRouteFix = { lat: userLat, lng: userLng, accuracy: acc };
-        if (indoorSourceLayers) window.setIndoorReviewLayers(indoorSourceLayers, true);
-      }
-
-      if (!motionEnabled) {
+      if (userLocationAvailable && !motionEnabled) {
         marker.setLatLng(userLatLng);
         circle.setLatLng(userLatLng);
       }
-      circle.setRadius(acc);
+      if (userLocationAvailable) circle.setRadius(acc);
 
-      if (isHeadingFocused && !motionEnabled) {
+      if (userLocationAvailable && isHeadingFocused && !motionEnabled) {
         map.setView(
           userLatLng,
           Math.max(map.getZoom(), 32),
@@ -1333,6 +1354,7 @@
         );
       }
 
+      if (newRoute && !userLocationAvailable) return;
       if (newRoute) {
         routeData = newRoute;
 
@@ -1415,7 +1437,7 @@
     };
 
     window.resetView = function() {
-      if (map && marker) {
+      if (map && marker && userLocationAvailable) {
         map.panTo(marker.getLatLng(), {
           animate: !window.reduceMotionEnabled
         });

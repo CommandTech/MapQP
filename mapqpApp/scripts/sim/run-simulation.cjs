@@ -113,7 +113,7 @@ function journeySummary(runs) {
 // Unity Hall (private): same-floor routes chosen deterministically from the package. Plan-inferred geometry is used
 // as truth, so mapping errors are not represented.
 function unityHall() {
-  const file = path.join(APP, 'private/packages/unity-hall.json');
+  const file = path.join(APP, 'src/data/unity-hall.json');
   if (!fs.existsSync(file)) return undefined;
   const pkg = require('../load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(file, 'utf8')));
   const outdoor = JSON.parse(fs.readFileSync(path.join(APP, 'src/data/wpi-buildings.json'), 'utf8'));

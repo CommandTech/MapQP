@@ -1,13 +1,12 @@
 // The Indoor Guidance map: the floor plan overlay, the route, the confirmed location and development positioning layers.
 // Shared by Indoor Guidance and the development positioning-only session.
-import { Asset } from "expo-asset";
-import { File } from "expo-file-system";
 import { useEffect, useMemo, useState } from "react";
 import { Text } from "react-native";
 import type { BuildingPackage, IndoorNode } from "../indoor/building-types";
 import type { PositionEstimate } from "../indoor/indoor-positioning";
 import type { initialIndoorProgress } from "../indoor/indoor-progress";
 import { floorOverlayInput } from "../indoor/private-data";
+import { readFloorPlanImage } from "../indoor/floor-plan-image";
 import { floorRouteFeatures, positioningFeatures, type ReviewFeature } from "../indoor/review-layers";
 import type { IndoorReviewLayers } from "../indoor/review-layers";
 import LocationMap, { type IndoorMapOverlay } from "./location-map";
@@ -37,11 +36,10 @@ export default function IndoorGuidanceMap({ pkg, floor, images, journey, recente
     let current = true;
     void (async () => {
       try {
-        const file = await Asset.fromModule(asset).downloadAsync();
-        if (!file.localUri) throw new Error("No floor image");
-        const bytes = await new File(file.localUri).base64();
-        if (current) setImage({ asset, uri: `data:image/png;base64,${bytes}` });
-      } catch {
+        const uri = await readFloorPlanImage(asset);
+        if (current) setImage({ asset, uri });
+      } catch (error) {
+        console.warn("Unable to load indoor floor plan:", error);
         if (current) setImage({ asset });
       }
     })();

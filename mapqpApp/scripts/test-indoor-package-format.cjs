@@ -1,4 +1,4 @@
-﻿const assert = require('node:assert/strict');
+const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { test } = require('node:test');
 const { loadIndoor } = require('./load-indoor-modules.cjs');
@@ -27,7 +27,7 @@ test('indoor package route-points format round-trips metadata and edge order', (
 });
 
 test('Unity Hall uses route-points graph layout and preserves the original graph', () => {
-  const file = 'private/packages/unity-hall.json';
+  const file = 'src/data/unity-hall.json';
   if (!fs.existsSync(file)) return;
   const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal(stored.version, '1.0');

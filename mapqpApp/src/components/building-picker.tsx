@@ -67,7 +67,7 @@ type BuildingPickerProps = {
   onChange: (buildingId: string) => void;
   onCancel: () => void;
   onPlanIndoor?: (destination: Extract<Destination, { kind: "room" }>) => boolean;
-  // Combined journeys (development builds): selecting a mapped room starts planning directly. Returns false to fall
+  // Combined journeys: selecting a mapped room starts planning directly. Returns false to fall
   // back to the room preview.
   onSelectRoom?: (result: RoomSearchResult) => boolean;
   // Shown instead of the building name while a room is the destination.

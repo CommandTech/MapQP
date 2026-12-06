@@ -1,4 +1,4 @@
-﻿const assert = require('node:assert/strict');
+const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -67,6 +67,27 @@ test('a temporary edge origin prorates the original directed edge and snaps clos
   assert.equal(steps(end).length,1);
   for(const invalid of [{revision:'old'},{floorId:'2'},{edgeIndex:99},{offsetMeters:-1},{offsetMeters:length+1}]){
     assert.equal(run(p,{}, {...origin,...invalid}).status,'invalid-endpoint');
+  }
+});
+
+test('restarting from a remembered corridor can turn around but still respects one-way edges', () => {
+  const { rememberIndoorOrigin, getRecentIndoorOrigin, clearRecentIndoorOrigin } = loadIndoor('recent-indoor-origin');
+  const p=fixture([node('start',1,0,0,'door'),node('a',1,1),node('b',1,11),node('finish',1,13,0,'door')],
+    [edge('start','a'),edge('a','b'),edge('b','finish')]);
+  const previous={kind:'edge',buildingId,revision:p.revision,floorId:'1',edgeIndex:1,offsetMeters:3,direction:'forward'};
+  try {
+    rememberIndoorOrigin(previous, fromLocal({lat0:42,lng0:-71},{x:4,y:0}), 1000);
+    const restarted=getRecentIndoorOrigin(p, undefined, '1', 2000);
+    assert.ok(restarted);
+    assert.equal(restarted.direction, undefined);
+    const back=run(p,{},restarted,room('start'));
+    assert.equal(back.status,'route');
+    assert.equal(steps(back)[0].reversed,true);
+    p.edges[1].oneWay=true;
+    assert.equal(run(p,{},restarted,room('start')).status,'disconnected');
+    assert.equal(run(p,{},restarted,room('finish')).status,'route');
+  } finally {
+    clearRecentIndoorOrigin();
   }
 });
 
@@ -153,6 +174,7 @@ test('route display joins all graph vertices in one line on a contiguous floor l
   const lines = features.filter(({ type }) => type === 'line');
   assert.deepEqual(lines, [{
     type: 'line',
+    edgeIndexes: [2, 3],
     points: ['start', 'middle', 'finish'].map((id) => {
       const { lat, lng } = pkg.nodes.find((entry) => entry.id === id);
       return { lat, lng };
@@ -409,7 +431,7 @@ test('changing either endpoint, swapping, preferences, and clearing always inval
   assert.ok(Number.isNaN(routeTesterRequest({ ...state, elevatorWait: '' }).options.elevatorWaitSeconds));
 });
 
-const privatePackage = path.join(__dirname, '../private/packages/unity-hall.json');
+const privatePackage = path.join(__dirname, '../src/data/unity-hall.json');
 test('Unity Hall can recover from a confirmed unexpected landing without offering unidentified hallway midpoints',
   {skip:!fs.existsSync(privatePackage)}, () => {
     const pkg=require('./load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(privatePackage,'utf8')));

@@ -45,7 +45,7 @@ export type ReferencePoint = LatLng & {
 // calculated from the plan or the alignment are never recorded here.
 export type CheckDistance = { fromPx: Pixel; toPx: Pixel; meters: number; accuracyMeters: number; note?: string };
 
-// "preliminary": usable for development and visual review only.
+// "preliminary": the floor plan placement has not been field-verified.
 // "field-verified": reference points measured on site to sub-metre accuracy and checked against tape measurements.
 export type CalibrationStatus = "preliminary" | "field-verified";
 

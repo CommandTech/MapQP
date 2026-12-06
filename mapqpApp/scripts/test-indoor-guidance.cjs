@@ -193,20 +193,18 @@ test('the manual map splits completed and remaining geometry at the confirmed gr
   assert.deepEqual(floorRouteFeatures(r,'2',state.journey),[]);
 });
 
-test('both map modes can hand off indoor room IDs while active outdoor routes and production are excluded', () => {
+test('both map modes can hand off indoor room IDs in all builds while active outdoor routes are excluded', () => {
   for(const mode of ['standard','accessibility']){
     const launch={mode,destination:{...room('finish'),floorId:'1',doorwayIds:['end']}};
-    assert.equal(prepareIndoorLaunch(launch,'outdoor-destination',true),false);
-    assert.equal(prepareIndoorLaunch(launch,'',false),false);
-    assert.equal(prepareIndoorLaunch(launch,'',true),true);
-    assert.equal(readIndoorLaunch(false),undefined);
-    assert.equal(readIndoorLaunch(true),launch);
+    assert.equal(prepareIndoorLaunch(launch,'outdoor-destination'),false);
+    assert.equal(prepareIndoorLaunch(launch,''),true);
+    assert.equal(readIndoorLaunch(),launch);
     clearIndoorLaunch(launch);
-    assert.equal(readIndoorLaunch(true),undefined);
+    assert.equal(readIndoorLaunch(),undefined);
   }
 });
 
-const pkgPath=path.join(__dirname,'../private/packages/unity-hall.json');
+const pkgPath=path.join(__dirname,'../src/data/unity-hall.json');
 test('Unity Hall manual recovery uses the same policy and keeps a cross-floor destination', {skip:!fs.existsSync(pkgPath)}, () => {
   const pkg=require('./load-indoor-modules.cjs').loadIndoor('package-format').decodeIndoorPackage(JSON.parse(fs.readFileSync(pkgPath,'utf8')));
   const location=(number)=>room(pkg.rooms.find(r=>r.number===number).id,pkg.buildingId);

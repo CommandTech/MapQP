@@ -546,20 +546,24 @@ test('indoor GPS readings are classified for research: cached, stale, repeated, 
   assert.equal(converted.speed, null); assert.equal(converted.course, null); assert.equal(converted.receivedAt, 9);
 });
 
-test('indoor GPS never reaches positioning, floor detection, progress, rerouting or arrival', () => {
+test('diagnostic GPS remains isolated while positioning receives the existing raw location feed', () => {
   const read = file => fs.readFileSync(path.join(APP, file), 'utf8');
-  for (const file of ['src/indoor/indoor-positioning.ts', 'src/indoor/indoor-floor-detection.ts', 'src/indoor/indoor-progress.ts',
+  for (const file of ['src/indoor/indoor-floor-detection.ts', 'src/indoor/indoor-progress.ts',
     'src/indoor/indoor-deviation.ts', 'src/indoor/indoor-automation.ts', 'src/indoor/automation-evidence.ts',
-    'src/hooks/use-indoor-positioning.ts', 'src/hooks/use-indoor-floor-detection.ts']) {
+    'src/hooks/use-indoor-floor-detection.ts']) {
     const source = read(file);
     assert.doesNotMatch(source, /indoor-gps|raw-location|expo-location|outdoor-calibration/, file);
   }
   const hook = read('src/hooks/use-indoor-gps-diagnostics.ts');
   assert.doesNotMatch(hook, /indoor-positioning|floor-detection|indoor-progress|indoor-automation|indoor-deviation/);
   assert.doesNotMatch(hook, /requestForegroundPermissionsAsync|requestBackgroundPermissionsAsync/, 'no new permission prompt');
-  assert.match(hook, /__DEV__/);
+  assert.match(hook, /!enabled \|\| !focused/, 'diagnostics run only when enabled and focused');
+  assert.doesNotMatch(hook, /__DEV__/, 'diagnostics behave the same in all builds');
+  const positioning = read('src/hooks/use-indoor-positioning.ts');
+  assert.match(positioning, /subscribeRawFixes/, 'uses the existing location subscription');
+  assert.doesNotMatch(positioning, /requestForegroundPermissionsAsync|requestBackgroundPermissionsAsync/, 'no new location permission prompt');
   // Indoor Guidance passes the readings to nothing but the diagnostic text.
-  const screen = read('src/app/indoor-guidance.tsx');
+  const screen = read('src/components/indoor-navigation-panel.tsx');
   const uses = screen.match(/gpsDiagnostics\.[a-zA-Z.]+/g) ?? [];
   assert.ok(uses.length > 0);
   for (const use of uses) assert.match(use, /^gpsDiagnostics\.(status|counts\.(received|usable))$/);
@@ -635,4 +639,18 @@ test('carried heading is broken by gaps, handling, unsupported attitude jumps or
     assert.equal(state.status, 'ambiguous');
     assert.ok(state.candidates.every(candidate => candidate.score === 0), 'no prior without a valid carry');
   }
+});
+
+test('gradually changing how the phone is carried invalidates heading through a floor change', () => {
+  const state = ride(t => {
+    for (let at = 2650; at <= 39950; at += 50) {
+      // A gradual tilt of 2.5 degrees per sample was previously missed by the adjacent-sample check.
+      const pitch = Math.min(40, Math.max(0, (at - 10000) / 20));
+      t.put(sample(at, { pitch, acceleration: .05, verticalRate: 0 }));
+    }
+  });
+  assert.equal(state.lastCarry.used, false);
+  assert.match(state.lastCarry.broken, /repositioned/);
+  assert.equal(state.status, 'ambiguous');
+  assert.ok(state.candidates.every(candidate => candidate.score === 0));
 });

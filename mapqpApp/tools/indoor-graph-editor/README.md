@@ -1,0 +1,11 @@
+# Indoor graph editor
+
+Open `index.html` in a desktop browser. Select `mapqpApp/src/data/unity-hall.json` with **Building JSON**. The page uses the existing floor images in `mapqpApp/assets/floor-plans`, and runs locally without a server or network connection.
+
+1. Pick a floor. Use **+** and **−** to zoom and scroll the plan. Turn on **Node IDs** to identify individual nodes. Room numbers are shown where a label position is available.
+2. To add a node, select its type, choose **Add node**, and click the floor plan. For a stairs or elevator node, enter the connector's ID (for example, Unity's stairs `A` or elevator `E1`); landings for the same stairway or elevator must share an ID on every floor. Select an existing landing to see its ID. Choose **Connect nodes** and click two nodes to connect them. You can change floors between the clicks when connecting two stairs or two elevator nodes. Automatic connection type chooses a doorway link, hallway link, or the matching vertical connector; select a type explicitly when needed.
+3. To remove a connection, select its line and choose **Delete selected connection**. To inspect or remove a connection between floors, select its node and choose the connection from the list. Deleting a node also deletes its connections and removes it from room door lists; entrance nodes are protected.
+4. The room list defaults to rooms with no graph route from an entrance. Choose a room, select or create its door node, and choose **Assign selected door to room**. Connect that node to the corridor graph. Some rooms have no recorded position on the plan; the editor shows their mapping note and cannot place them automatically.
+5. Choose **Export JSON**, provide a new revision, and save the downloaded file as `mapqpApp/src/data/unity-hall.json`. Rebuild the app to use the new graph. The original file is not changed automatically.
+
+Connections default to unknown access and accessibility; stairs are marked inaccessible. Set known values using the controls when adding a connection. A room shown as connected has a structural graph path from an entrance; this does not verify that a path follows real doors or walls, that access is permitted, or that a route is accessible. Check the plan and any mapping notes before adding connections. This tool edits placed floor plans with geographic corner coordinates.

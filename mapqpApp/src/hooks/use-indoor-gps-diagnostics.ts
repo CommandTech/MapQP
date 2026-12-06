@@ -6,7 +6,7 @@ import { classifyIndoorFix, INDOOR_GPS, readingOf, type IndoorGpsReading } from 
 
 export type IndoorGpsStatus = "off" | "waiting-for-other-watch" | "no-permission" | "watching" | "error";
 
-// Development only, opt-in, foreground and focused only. Records indoor GPS readings into the field trace for
+// Opt-in, foreground and focused only. Records indoor GPS readings into the field trace for
 // research. The readings are not passed to any indoor estimator, progress, rerouting or arrival logic.
 // It never asks for permission: it uses the foreground permission already granted for outdoor navigation.
 export function useIndoorGpsDiagnostics(input: { enabled: boolean; focused: boolean; context: () => object }) {
@@ -16,7 +16,7 @@ export function useIndoorGpsDiagnostics(input: { enabled: boolean; focused: bool
   const [status, setStatus] = useState<IndoorGpsStatus>("off");
   const [counts, setCounts] = useState({ received: 0, usable: 0 });
   useEffect(() => {
-    if (!__DEV__ || !enabled || !focused || AppState.currentState !== "active") { setStatus("off"); return; }
+    if (!enabled || !focused || AppState.currentState !== "active") { setStatus("off"); return; }
     let cancelled = false;
     let subscription: Location.LocationSubscription | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -41,7 +41,7 @@ export function useIndoorGpsDiagnostics(input: { enabled: boolean; focused: bool
     };
     const start = async () => {
       if (cancelled) return;
-      // Another development watch (the outdoor leg's) is still running: wait rather than overlap native watches.
+      // Another watch (the outdoor leg's) is still running: wait rather than overlap native watches.
       if (deferIfBusy()) return;
       const permission = await Location.getForegroundPermissionsAsync();
       if (cancelled) return;

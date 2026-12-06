@@ -1,5 +1,4 @@
-// Type of the "mapqp-private" module, resolved by metro.config.js to private/index.ts (opted-in development builds)
-// or to src/indoor/private-data-stub.ts (everything else).
+// Indoor map module: runtime data in every build, with optional diagnostics.
 declare module "mapqp-private" {
   export const packages: import("./building-types").BuildingPackage[];
   export const floorPlanImages: Record<string, number>;

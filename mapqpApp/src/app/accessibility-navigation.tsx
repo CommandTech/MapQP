@@ -32,6 +32,7 @@ import { usePressureFloorReference } from "../hooks/use-pressure-floor-reference
 import { EmbeddedIndoorGuidance, type IndoorLaunch, type IndoorSummary } from "../components/indoor-navigation-panel";
 import type { IndoorMapOverlay } from "../components/location-map";
 import type { IndoorReviewLayers } from "../indoor/review-layers";
+import type { IndoorMapPosition } from "../indoor/indoor-map-position";
 import { MAP_CONTROLS_HEIGHT } from "../components/map-controls";
 import { combinedPlannerMaxHeight } from "../indoor/journey-panel-layout";
 import { publishRawFix } from "../indoor/raw-location";
@@ -127,16 +128,17 @@ export default function Home() {
     activeTargetKey,
   } = useMapNavigation(buildings, { onJourneyEvent: onJourneyNavigationEvent, onRawFix: publishRawFix });
   const privateData = loadPrivateIndoorData();
-  const pressureFloor = usePressureFloorReference(focused && __DEV__ &&
+  const pressureFloor = usePressureFloorReference(focused &&
     (privateData.packages.some(pkg => !!pkg.pressureProfile) || !!privateData.pressureProfiles?.length));
   const [manualIndoorLaunch, setManualIndoorLaunch] = useState<IndoorLaunch>();
   const startInside = useCallback((destination: IndoorLaunch["destination"], origins?: IndoorLaunch["origins"]) => {
     setManualIndoorLaunch({ destination, mode: "accessibility", origins });
   }, []);
   const journey = useCombinedJourney({ coordinates, activeTargetKey, handleDestinationChange, handleCancelRoute, navigationSpeech },
-    buildings, focused, startInside);
+    buildings, focused, startInside, pressureFloor.estimateFloor);
   const [indoorSummary, setIndoorSummary] = useState<IndoorSummary | null>(null);
   const [indoorMap, setIndoorMap] = useState<{ overlay: IndoorMapOverlay | null; layers?: IndoorReviewLayers }>({ overlay: null });
+  const [indoorPosition, setIndoorPosition] = useState<IndoorMapPosition>();
   const updateIndoorMap = useCallback((overlay: IndoorMapOverlay | null, layers?: IndoorReviewLayers) => {
     setIndoorMap({ overlay, layers });
   }, []);
@@ -449,11 +451,13 @@ export default function Home() {
             indoorReviewLayers={embeddedIndoor ? indoorMap.layers : undefined}
             manualIndoor={embeddedIndoor}
             trackUserIndoors
+            indoorPosition={embeddedIndoor ? indoorPosition : undefined}
             ref={voiceMapRef}
             latitude={showRecenter ? mapCenter.latitude : coordinates?.latitude ?? mapCenter.latitude}
             longitude={showRecenter ? mapCenter.longitude : coordinates?.longitude ?? mapCenter.longitude}
             userLatitude={coordinates?.latitude}
             userLongitude={coordinates?.longitude}
+            userLocationAvailable={!!coordinates}
             accuracy={coordinates?.accuracy ?? 0}
             speed={coordinates?.speed}
             positionHeading={coordinates?.heading}
@@ -520,9 +524,10 @@ export default function Home() {
 
         <JourneyPanel journey={journey} hasLocation={!!coordinates} bounded={boundJourneyPanel} />
         {embeddedIndoor && <EmbeddedIndoorGuidance key={manualIndoorLaunch ? `manual:${manualIndoorLaunch.destination.roomId}` : journey.journey.id}
-          combined={manualIndoorLaunch ? undefined : journey.journey} launch={manualIndoorLaunch} onMapData={updateIndoorMap}
+          combined={manualIndoorLaunch ? undefined : journey.journey} launch={manualIndoorLaunch} onMapData={updateIndoorMap} onMapPosition={setIndoorPosition}
           onClose={() => setManualIndoorLaunch(undefined)} onSummary={setIndoorSummary}
           estimatePressureFloor={pressureFloor.estimateFloor} confirmPressureFloor={pressureFloor.confirmFloor}
+          getPressureReference={pressureFloor.getReference}
           pressureVersion={pressureFloor.version} />}
         <BuildingPicker
           onPickerTransition={onPickerTransition}
@@ -539,11 +544,11 @@ export default function Home() {
             const room = pkg?.rooms.find((entry) => entry.id === manualIndoorLaunch.destination.roomId);
             return pkg && room ? `${pkg.name} Room ${room.number}` : undefined;
           })() : undefined)}
-          onPlanIndoor={__DEV__ ? (destination) => {
+          onPlanIndoor={(destination) => {
             if (route || destinationBuilding || !destination.doorwayIds.length) return false;
             startInside(destination);
             return true;
-          } : undefined}
+          }}
           placeholder="Search WPI destinations..."
           accessibilityControls
           onOpenSettings={() =>

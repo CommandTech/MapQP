@@ -1,5 +1,4 @@
-// Committed stand-in for the "mapqp-private" module: no private building data. Used by every production build and by
-// development builds that have not opted in (see scripts/private-data-resolver.cjs).
+// Empty indoor data stand-in for tests and callers that need a data-free module.
 import type { BuildingPackage } from "./building-types";
 
 export const packages: BuildingPackage[] = [];

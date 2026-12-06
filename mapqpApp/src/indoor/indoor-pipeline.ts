@@ -106,6 +106,7 @@ export function automationStep(memory: AutomationMemory, input: AutomationStepIn
   }
   let blockedScope = memory.blockedScope;
   if (position?.needsAnchor || position?.status === "ambiguous") blockedScope = input.scope;
+  else if (position?.status === "estimated" && position.candidates.length === 1) blockedScope = "";
   if (blockedScope === input.scope && !input.suspendPosition) {
     return { memory: { ...memory, blockedScope }, commands: [], status: { status: "Paused",
       reason: "Confirm a location to resume automatic navigation.", unlessPaused: true } };
@@ -121,6 +122,7 @@ export function automationStep(memory: AutomationMemory, input: AutomationStepIn
     boundary: step.completedTraversals - evidenceRoute.start,
     kind: step.kind === "floor" || step.kind === "board" || step.kind === "arrive" ? step.kind : "horizontal",
     legs: evidenceRoute.legs, arrival: evidenceRoute.arrival, observation: move,
+    locationCorrection: position?.lastLocationCorrection,
     vertical: input.changingFloors ? { connector: step.from.id, moved: !!input.floorSignal?.verticalMovement,
       candidateFloor: input.floorSignal?.estimate } : undefined,
     eligible: true,
@@ -137,20 +139,20 @@ export function automationStep(memory: AutomationMemory, input: AutomationStepIn
   const status = input.sensor === "denied" || input.sensor === "unavailable" ? "Unavailable" :
     step.kind === "floor" || position?.needsAnchor ? "Paused" : move && !position?.needsAnchor ? "Active" : "Waiting for evidence";
   const result: AutomationStepResult = { memory: next, commands, status: { status, reason: decision.reason } };
-  const conflict = () => {
-    commands.push({ kind: "cancel-speech" },
-      { kind: "dispatch", action: { type: "automatic-conflict", generation: journey.generation, instructionId: step.id } });
-    return result;
-  };
   if (action?.kind === "reroute" && position) {
     const origin = inferredRecovery(input.pkg, graph, position);
     if (!origin || automationInput.now - memory.rerouteAt < AUTOMATION.rerouteCooldownMs) {
       commands.push({ kind: "record", channel: "reroute-rejected",
         data: { scope: input.scope, reason: origin ? "cooldown" : "origin not eligible" } });
-      return conflict();
+      // Try again on new evidence. Neither a cooldown nor an ineligible estimate means the old route is invalid.
+      next.automation = { ...next.automation, lastInstruction: undefined };
+      return result;
     }
     const resolved = resolveConfirmedIndoorOrigin(input.pkg, origin.endpoint);
-    if (!resolved) return conflict();
+    if (!resolved) {
+      next.automation = { ...next.automation, lastInstruction: undefined };
+      return result;
+    }
     next.rerouteAt = automationInput.now;
     commands.push({ kind: "reroute-validity", scope: action.scope, at: action.at }, { kind: "cancel-speech" },
       { kind: "dispatch", action: { type: "automatic-recalculate", generation: journey.generation, revision: input.pkg.revision,

@@ -1,7 +1,7 @@
 ﻿const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { loadIndoor } = require('./load-indoor-modules.cjs');
-const { indoorStartCandidates } = loadIndoor('indoor-start-location');
+const { indoorStartCandidates, nearbyEntranceId, nearbyEntranceOrigin, possiblyNearEntrance } = loadIndoor('indoor-start-location');
 const { fromLocal } = loadIndoor('plan-alignment');
 const frame = { lat0: 42, lng0: -71 };
 const point = (x, y) => fromLocal(frame, { x, y });
@@ -35,6 +35,46 @@ test('outside, stale and inaccurate fixes do not assume indoor position', () => 
   assert.equal(indoorStartCandidates(pkg, fix(10, 10, 30), 1000).length, 0);
   assert.equal(indoorStartCandidates(pkg, fix(10, 10), 40000).length, 0);
 });
+test('a ten-second-old GPS reading cannot select a corridor or doorway', () => {
+  const building = { ...pkg, entrances: [{ id: 'entry', node: '1a' }] };
+  assert.equal(indoorStartCandidates(building, fix(10, 10), 10999).length, 2);
+  assert.equal(indoorStartCandidates(building, fix(10, 10), 11000).length, 0);
+  assert.equal(nearbyEntranceId(building, fix(4, 10), 10999), 'entry');
+  assert.equal(nearbyEntranceId(building, fix(4, 10), 11000), undefined);
+  assert.ok(nearbyEntranceOrigin(building, fix(4, 10), 10999));
+  assert.equal(nearbyEntranceOrigin(building, fix(4, 10), 11000), undefined);
+  assert.equal(possiblyNearEntrance(building, fix(4, 10), 10999), true);
+  assert.equal(possiblyNearEntrance(building, fix(4, 10), 11000), false);
+  assert.equal(indoorStartCandidates(building, { ...fix(10, 10), timestamp: NaN }, 1000).length, 0);
+});
 test('restricted corridors are not used as indoor origins', () => {
   assert.equal(indoorStartCandidates({ ...pkg, edges: pkg.edges.map(edge => ({ ...edge, access: 'restricted' })) }, fix(10, 10), 1000).length, 0);
+});
+test('a fresh precise fix near one mapped entrance identifies its floor', () => {
+  const building = { ...pkg, entrances: [{ id: 'entry', node: '1a' }] };
+  const origin = nearbyEntranceOrigin(building, fix(4, 10), 1000);
+  assert.deepEqual({ ...origin }, { kind: 'node', buildingId: 'building', revision: '1', floorId: '1', nodeId: '1a' });
+  assert.equal(nearbyEntranceOrigin(building, fix(10, 10), 1000), undefined);
+  assert.equal(nearbyEntranceOrigin(building, fix(4, 10, 8), 1000), undefined);
+  assert.equal(nearbyEntranceOrigin(building, fix(4, 10), 40000), undefined);
+});
+test('overlapping mapped entrances never imply a floor', () => {
+  const building = { ...pkg, entrances: [{ id: 'entry-1', node: '1a' }, { id: 'entry-2', node: '2a' }] };
+  assert.equal(nearbyEntranceOrigin(building, fix(4, 10), 1000), undefined);
+  assert.equal(nearbyEntranceId(building, fix(4, 10), 1000), undefined);
+});
+test('the actual nearby mapped entrance can differ from the route target', () => {
+  const building = { ...pkg, entrances: [{ id: 'west', node: '1a' }, { id: 'east', node: '2b' }] };
+  assert.equal(nearbyEntranceId(building, fix(4, 10, 8), 1000), 'west');
+  assert.equal(nearbyEntranceId(building, fix(16, 10, 8), 1000), 'east');
+  assert.equal(nearbyEntranceId(building, fix(10, 10, 8), 1000), undefined);
+  assert.equal(nearbyEntranceId(building, fix(4, 10, 21), 1000), undefined);
+  assert.equal(nearbyEntranceId(building, fix(4, 10), 20000), undefined);
+});
+test('an uncertain fix near an entrance remains on the outdoor approach', () => {
+  const building = { ...pkg, entrances: [{ id: 'entry', node: '1a' }] };
+  assert.equal(nearbyEntranceOrigin(building, fix(10, 10, 8), 1000), undefined);
+  assert.equal(possiblyNearEntrance(building, fix(10, 10, 8), 1000), true);
+  assert.equal(possiblyNearEntrance(building, fix(19, 10, 3), 1000), false);
+  assert.equal(possiblyNearEntrance(building, fix(10, 10, 8), 40000), false);
 });

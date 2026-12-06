@@ -2,10 +2,8 @@ import { REVIEW_LAYERS, floorReviewLayers, floorRouteFeatures, type IndoorReview
 import { initialRouteTesterState, updateRouteTester } from "../indoor/route-tester-state";
 import IndoorRouteTester from "../components/indoor-route-tester";
 import { useAccessibilityPreferences } from "../hooks/use-accessibility-preferences";
-// DEVELOPMENT ONLY: review private indoor floor plans on the campus map (Phase 2).
-// Open in Expo Go with exp://<computer-ip>:8081/--/indoor-floor-review (the calibration tool shows a QR code).
-// Production builds redirect away, and private data is never bundled there (see src/indoor/private-data.ts).
-import { Redirect, router, useFocusEffect } from "expo-router";
+// Optional floor-plan review route; it is not linked from settings.
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { AccessibilityInfo, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -19,7 +17,6 @@ import { useAppTheme } from "../hooks/use-app-theme";
 import { COLOR_VISION_PALETTES } from "../theme/color-vision-palettes";
 import { floorOverlayInput, loadPrivateIndoorData, outdoorBuildings, reviewBuildings } from "../indoor/private-data";
 
-const isDevelopment = typeof __DEV__ !== "undefined" && __DEV__;
 // How long the map may take to report the image before the screen says so.
 const IMAGE_RESPONSE_TIMEOUT_MS = 10_000;
 
@@ -58,7 +55,6 @@ function statusMessage(status: ImageStatus): string | undefined {
 }
 
 export default function IndoorFloorReview() {
-  if (!isDevelopment) return <Redirect href="/" />;
   return <FloorReview />;
 }
 
@@ -295,7 +291,7 @@ function FloorReview() {
             </View>}
             {overlayInput && !overlayInput.placed && <Text style={text(15, true)}>{overlayInput.reason}</Text>}
             {assetKey && imageModule === undefined && <Text style={[text(15, true), { color: colors.danger }]}>
-              No private image for "{assetKey}". Check private/floor-plans and run node scripts/sync-private-data.cjs.</Text>}
+              No image for "{assetKey}". Check assets/floor-plans and run node scripts/sync-private-data.cjs.</Text>}
             {sizeMismatch && <Text style={[text(15, true), { color: colors.danger }]}>
               Image is {currentImage?.width}×{currentImage?.height} px but the package says
               {" "}{placed ? `${placed.plan.widthPx}×${placed.plan.heightPx}` : ""} px; the plan would be stretched.</Text>}
@@ -314,7 +310,7 @@ function FloorReview() {
               {(report.checks ?? []).map((check, index) => <Text key={index} style={text()}>
                 Tape check {index + 1}: measured {check.measuredMeters.toFixed(2)} m, plan {check.mappedMeters.toFixed(2)} m ({check.ok ? "ok" : "too different"})</Text>)}
               {report.status === "preliminary" && <Text style={text()}>
-                Preliminary calibration: for development and visual review only, not for navigation.</Text>}
+                Preliminary calibration: accuracy has not been field-verified.</Text>}
             </View>}
             {floorIssues(building.validation.errors).map((issue, index) => <Text key={`e${index}`} style={[text(), { color: colors.danger }]}>
               Error ({issue.path}): {issue.message}</Text>)}

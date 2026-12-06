@@ -11,7 +11,7 @@ export type ReviewLayer = (typeof REVIEW_LAYERS)[number][0];
 type RouteMarker = "start" | "confirmed" | "destination" | "connector";
 export type ReviewFeature =
   | { type: "point"; point: LatLng; label?: string; unresolved?: boolean; routeMarker?: RouteMarker; estimate?: boolean }
-  | { type: "line"; points: [LatLng, LatLng, ...LatLng[]]; scoped?: boolean; completed?: boolean; heading?: boolean };
+  | { type: "line"; points: [LatLng, LatLng, ...LatLng[]]; scoped?: boolean; completed?: boolean; heading?: boolean; edgeIndexes?: number[] };
 export type IndoorReviewLayers = Partial<Record<ReviewLayer | "route" | "positioning", ReviewFeature[]>>;
 
 const position = ({ lat, lng }: LatLng): LatLng => ({ lat, lng });
@@ -113,6 +113,7 @@ export function floorRouteFeatures(route: IndoorRoute, floorId: string,
           [false, leg.traversals.slice(completed)]] as const) {
           const [first, ...rest] = steps;
           if (first) features.push({ type: "line", ...(done ? { completed: true } : {}),
+            edgeIndexes: steps.map(({ edgeIndex }) => edgeIndex),
             points: [position(first.from), position(first.to), ...rest.map(({ to }) => position(to))] });
         }
       }

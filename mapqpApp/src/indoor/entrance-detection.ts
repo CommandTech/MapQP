@@ -11,6 +11,7 @@
 // background, and never when the entrance identity is ambiguous. All thresholds are provisional until field-tested.
 import type { BuildingPackage } from "./building-types";
 import type { RawFix } from "./raw-location";
+import { MAX_GPS_FIX_AGE_MS } from "./raw-location";
 
 export const DETECTION_THRESHOLDS = {
   goodAccuracy: 15,          // m: a reading usable for proximity
@@ -38,7 +39,7 @@ export const DETECTION_THRESHOLDS = {
   contradictionRadius: 20,   // m: a good reading this far away withdraws a proposal
   outsideContradiction: 5,   // m outside (with a crossing-quality reading) withdraws a proposal
   ambiguityRadius: 20,       // m: another entrance this close makes the identity ambiguous
-  staleFixMs: 15_000,
+  staleFixMs: MAX_GPS_FIX_AGE_MS,
   notYetAwayRadius: 25,
   notYetMs: 90_000,
 } as const;
@@ -149,7 +150,7 @@ export function updateDetector(state: DetectorState, event: DetectorEvent, limit
           Math.abs(fix.latitude) > 90 || Math.abs(fix.longitude) > 180 ? "invalid"
         : fix.timestamp < state.foregroundSince - 1000 ? "before-return"                       // from before returning to the app
         : state.lastFix && fix.timestamp <= state.lastFix.timestamp ? "duplicate-or-out-of-order"
-        : fix.receivedAt - fix.timestamp > limits.staleFixMs ? "stale"
+        : fix.receivedAt - fix.timestamp >= limits.staleFixMs ? "stale"
         : undefined;
       const outcome: ReadingOutcome = { receivedAt: fix.receivedAt, timestamp: fix.timestamp,
         accuracy: fix.accuracy !== null && Number.isFinite(fix.accuracy) ? fix.accuracy : null, accepted: !reason, reason };

@@ -1,32 +1,30 @@
-// Entrance detection for the outdoor leg of a combined journey (Phase 8, development builds only).
+// Entrance detection for the outdoor leg of a combined journey.
 //
-// Runs only in the focused screen that owns the journey's outdoor leg, in the foreground. It never hands off by itself:
-// proposals become a confirmation prompt, or (experimental, opt-in, off by default, never with VoiceOver) an announced
-// 5-second countdown that ends in Phase 7's validated hand-off. Manual "I'm inside" stays available throughout.
+// Runs only in the focused screen that owns the journey's outdoor leg, in the foreground.
+// Entrance evidence is retained for diagnostics and calibration; the combined journey handles automatic handoff.
 import { Pedometer } from "expo-sensors";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, Share } from "react-native";
 import type { CombinedJourney } from "../indoor/combined-journey";
 import { entranceProximity } from "../indoor/combined-journey";
 import {
-  appendTrace, DETECTION_THRESHOLDS, doorwayGates, emptyTrace, initialDetector, revalidateEntry, traceEntry, updateDetector,
+  appendTrace, DETECTION_THRESHOLDS, doorwayGates, emptyTrace, initialDetector, traceEntry, updateDetector,
   type DetectorEvent, type DetectorState, type EntryProposal, type InferredEntry, type ReadingStats, type RejectionReason, type Trace,
 } from "../indoor/entrance-detection";
 import { automationSession, recordAutomation } from "../indoor/automation-session";
 import { loadPrivateIndoorData } from "../indoor/private-data";
-import { subscribeRawFixes } from "../indoor/raw-location";
+import { isFreshGpsFix, MAX_GPS_FIX_AGE_MS, subscribeRawFixes } from "../indoor/raw-location";
 import { recordOutdoorFix, recordOutdoorSteps } from "../indoor/outdoor-calibration";
 import { joinStepSession, observeStepSession, type StepJoin } from "../indoor/step-session";
 
-// Development field traces include every shared step-session lifecycle change (who joined, left, retention, native
+// Field traces include every shared step-session lifecycle change (who joined, left, retention, native
 // start and stop). Recording is explicit; nothing is kept when no trace is recording.
-if (typeof __DEV__ !== "undefined" && __DEV__) observeStepSession(event => recordAutomation("step-session", event, false));
+observeStepSession(event => recordAutomation("step-session", event, false));
 
-const development = typeof __DEV__ !== "undefined" && __DEV__;
 export const COUNTDOWN_MS = 5000;
-const FRESH_FIX_MS = 15_000;
+const FRESH_FIX_MS = MAX_GPS_FIX_AGE_MS;
 
-// Experimental automatic start: development-only, off by default, kept in memory (off again after reloading the app).
+// Experimental automatic start is off by default and kept in memory (off again after reloading the app).
 let automaticEnabled = false;
 const automaticListeners = new Set<() => void>();
 export const automaticEntry = {
@@ -72,11 +70,12 @@ export function automaticStartDescription(automatic: boolean, readerEnabled: boo
 export function locationStatus(readings: ReadingStats, freshAccepted: boolean, poorAccuracy: boolean, now: number): LocationStatus {
   if (freshAccepted) return poorAccuracy ? "poor" : "ok";
   if (!readings.last) return "waiting";
-  if (now - readings.last.receivedAt > FRESH_FIX_MS) return "stale";
+  if (now - readings.last.receivedAt >= FRESH_FIX_MS ||
+      (readings.last.accepted && now - readings.last.timestamp >= FRESH_FIX_MS)) return "stale";
   return "rejected";
 }
 
-export function useEntranceDetection({ journey, owns, focused, readerEnabled, readerKnown, speak, confirmEntry, confirmAutomaticEntry, switchEntrance }: {
+export function useEntranceDetection({ journey, owns, focused, readerEnabled, speak, confirmEntry, switchEntrance }: {
   journey: CombinedJourney;
   owns: boolean;
   focused: boolean;
@@ -90,11 +89,11 @@ export function useEntranceDetection({ journey, owns, focused, readerEnabled, re
   const isolated = useSyncExternalStore(automaticEntry.subscribe, automaticEntry.get, automaticEntry.get);
   const unified = useSyncExternalStore(automationSession.subscribe, automationSession.get, () => false);
   const automatic = unified || isolated;
-  const active = development && owns && focused && journey.phase === "outdoor" && !journey.handoffFailure && !!journey.entrance;
+  const active = owns && focused && journey.phase === "outdoor" && !journey.handoffFailure && !!journey.entrance;
   const key = active ? `${journey.id}:${journey.entrance!.id}` : "";
   const buildingId = journey.destination?.buildingId;
   const gates = useMemo(() => {
-    const pkg = development && buildingId ? loadPrivateIndoorData().packages.find((entry) => entry.buildingId === buildingId) : undefined;
+    const pkg = buildingId ? loadPrivateIndoorData().packages.find((entry) => entry.buildingId === buildingId) : undefined;
     return pkg ? doorwayGates(pkg) : [];
   }, [buildingId]);
   const [state, setState] = useState<DetectorState>(() => initialDetector());
@@ -136,8 +135,8 @@ export function useEntranceDetection({ journey, owns, focused, readerEnabled, re
   useEffect(() => {
     if (!active) return;
     return subscribeRawFixes((fix) => {
-      // Development only: the outdoor approach is kept in memory for experimental stride calibration.
-      if (__DEV__) recordOutdoorFix(fix);
+      // Keep the recent outdoor approach in memory to calibrate the indoor estimate when evidence is sufficient.
+      recordOutdoorFix(fix);
       dispatch({ type: "fix", fix });
     });
   }, [active, dispatch]);
@@ -164,7 +163,7 @@ export function useEntranceDetection({ journey, owns, focused, readerEnabled, re
         // continues the same cumulative counter. The detector uses only differences between totals.
         subscription = joinStepSession(({ total, session }) => {
           const at = Date.now();
-          if (__DEV__) recordOutdoorSteps({ total, at, session });
+          recordOutdoorSteps({ total, at, session });
           dispatch({ type: "steps", total, at });
         });
         stepSource.current = { session: subscription.session, joined: !!subscription.joined };
@@ -195,8 +194,6 @@ export function useEntranceDetection({ journey, owns, focused, readerEnabled, re
     return () => { listener.remove(); clearInterval(timer); };
   }, [active, dispatch]);
 
-  const entranceName = (id: string) => gates.find((gate) => gate.entranceId === id)?.name ?? "entrance";
-  const building = journey.labels?.building ?? "the building";
   const clearPrompt = useCallback((action: string, announce?: string) => {
     if (!promptRef.current) return;
     record(stateRef.current, { type: "action", now: Date.now() }, action);
@@ -204,60 +201,7 @@ export function useEntranceDetection({ journey, owns, focused, readerEnabled, re
     if (announce) speakRef.current(announce);
   }, [record]);
 
-  // Proposals become prompts once each. A withdrawn proposal cancels its prompt (contradiction, moving away, background).
-  useEffect(() => {
-    const proposal = state.proposal;
-    const current = promptRef.current;
-    if (!active) {
-      if (current) clearPrompt("cancelled: journey, focus or ownership changed");
-      return;
-    }
-    if (!proposal) {
-      if (current) clearPrompt(`cancelled: ${state.note ?? "evidence withdrawn"}`,
-        current.kind === "countdown" ? "Indoor directions not started. Continue outdoors." : undefined);
-      return;
-    }
-    const selected = proposal.entranceId === journey.entrance?.id;
-    const countdown = selected && automatic && proposal.strength === "auto" && !readerEnabled && (!unified || readerKnown);
-    if (current?.proposal.id === proposal.id || handled.current.has(proposal.id)) return;
-    if (current && current.proposal.entranceId === proposal.entranceId && current.kind === "countdown") return;
-    handled.current.add(proposal.id);
-    const name = entranceName(proposal.entranceId);
-    if (!selected) {
-      setPrompt({ kind: "switch", proposal, name });
-      speakRef.current(`It looks like you are entering ${building} through the ${name}. Choose whether to use that entrance.`);
-    } else if (countdown) {
-      setPrompt({ kind: "countdown", proposal, endsAt: Date.now() + COUNTDOWN_MS, unified });
-      speakRef.current(`Entering ${building} through the ${name}. Indoor directions start in 5 seconds. Choose Not yet to stay outdoors.`);
-    } else if (current?.kind !== "confirm" || current.proposal.entranceId !== proposal.entranceId) {
-      setPrompt({ kind: "confirm", proposal });
-      speakRef.current(`You may have entered ${building} through the ${name}. Confirm when you are inside.`);
-    }
-    record(stateRef.current, { type: "action", now: Date.now() }, `prompt: ${selected ? countdown ? "countdown" : "confirm" : "switch"}`);
-  }, [state.proposal, state.note, active, automatic, readerEnabled, unified, readerKnown, journey.entrance?.id, building, clearPrompt, record]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // The countdown ends in Phase 7's hand-off, unless anything above cancelled it first.
-  useEffect(() => {
-    if (prompt?.kind !== "countdown") return;
-    if (!automatic || readerEnabled || (prompt.unified && !unified) || (unified && !readerKnown)) {
-      recordAutomation("handoff-outcome", { phase: "rejected", source: "automatic", id: journey.id,
-        reason: readerEnabled || (unified && !readerKnown) ? "screen-reader-manual-entry" : "automatic-entry-disabled" });
-      setPrompt({ kind: "confirm", proposal: prompt.proposal });
-      return;
-    }
-    if (now < prompt.endsAt || !active || AppState.currentState !== "active" || promptRef.current !== prompt) return;
-    const entry = stateRef.current.key === key && revalidateEntry(stateRef.current, prompt.proposal.entranceId, now);
-    if (!entry) {
-      recordAutomation("handoff-outcome", { phase: "rejected", source: "automatic", id: journey.id,
-        reason: "crossing-evidence-no-longer-qualifies" });
-      record(stateRef.current, { type: "action", now }, "countdown finished: crossing evidence no longer qualifies");
-      setPrompt({ kind: "confirm", proposal: prompt.proposal });
-      return;
-    }
-    record(stateRef.current, { type: "action", now }, "countdown finished: crossing revalidated");
-    setPrompt(undefined);
-    confirmAutomaticEntry(entry);
-  }, [now, prompt, active, automatic, unified, readerKnown, readerEnabled, key, journey.id, confirmAutomaticEntry, record]);
+  // The combined journey handles automatic entrance handoff; detector proposals are diagnostic only.
 
   const startNow = useCallback(() => {
     clearPrompt("start now");
@@ -299,7 +243,7 @@ export function useEntranceDetection({ journey, owns, focused, readerEnabled, re
 
   // Phase 7 hints from raw readings (not the filtered, snapped navigation position).
   const fix = state.lastFix;
-  const fresh = !!fix && now - fix.receivedAt <= FRESH_FIX_MS;
+  const fresh = !!fix && isFreshGpsFix(fix, now);
   const hint = fresh && journey.entrance ? entranceProximity({ latitude: fix.latitude, longitude: fix.longitude,
     accuracy: fix.accuracy ?? Infinity }, journey.entrance) : { proximity: "unknown" as const, poorAccuracy: !!fix && fix.accuracy === null };
   const lastReading = state.readings.last;
