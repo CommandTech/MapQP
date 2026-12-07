@@ -4,6 +4,7 @@ export type DirectionStep = {
   instruction: string;
   pointIndex: number;
   turnDegrees?: number;
+  continuation?: string;
 };
 
 function deg2rad(deg: number): number {
@@ -37,48 +38,90 @@ function closestGeometryIndex(geometry: [number, number][], point: [number, numb
   return closestIndex;
 }
 
+function crossingAhead(navigationPath: NavigationPoint[], start: number, maxDistanceMeters: number): boolean {
+  let distance = 0;
+  for (let index = start; index < navigationPath.length - 1; index++) {
+    if (navigationPath[index].roadCrossingToNext) return distance <= maxDistanceMeters;
+    distance += getDistanceFromLatLonInMeters(...navigationPath[index].coordinate, ...navigationPath[index + 1].coordinate);
+    if (distance > maxDistanceMeters) return false;
+  }
+  return false;
+}
+
 export function formatDirectionInstruction(step: DirectionStep, style: "natural" | "degrees"): string {
   if (style === "natural" || step.turnDegrees === undefined || step.instruction === "Arrive at destination") {
     return step.instruction;
   }
   const degrees = Math.round(Math.abs(step.turnDegrees));
-  if (degrees >= 150) return "Turn around";
-  if (degrees <= 15) return "Continue straight";
-  if (step.turnDegrees > 0) return `Turn right ${degrees}°`;
-  return `Turn left ${degrees}°`;
+  const turn = degrees >= 150 ? "Turn around" : degrees <= 15 ? "Continue straight" :
+    step.turnDegrees > 0 ? `Turn right ${degrees}°` : `Turn left ${degrees}°`;
+  return step.continuation ? `${turn}${step.continuation.startsWith("then ") ? ", " : " "}${step.continuation}` : turn;
 }
 
 export function generateDirections(geometry: [number, number][], navigationPath: NavigationPoint[] = []): DirectionStep[] {
   const steps: DirectionStep[] = [];
   if (!geometry || geometry.length < 2) return steps;
 
-  for (let index = 1; index < navigationPath.length - 1; index++) {
+  for (let index = 0; index < navigationPath.length - 1; index++) {
     const decisionPoint = navigationPath[index];
-    if (decisionPoint.connectionCount <= 2) continue;
-
-    const previousPoint = navigationPath[index - 1].coordinate;
+    const previousPoint = navigationPath[index - 1]?.coordinate;
     const currentPoint = decisionPoint.coordinate;
     const nextPoint = navigationPath[index + 1].coordinate;
-    const incomingBearing = getBearing(...previousPoint, ...currentPoint);
-    const outgoingBearing = getBearing(...currentPoint, ...nextPoint);
-    let diff = outgoingBearing - incomingBearing;
-    if (diff > 180) diff -= 360;
-    if (diff < -180) diff += 360;
-    // Small changes in mapped path geometry are bends, not maneuvers.
-    // Do not add a straight-ahead instruction for these junctions.
-    if (Math.abs(diff) <= 30) continue;
-    const instruction = Math.abs(diff) >= 150 ? "Turn around" : diff > 45 ? "Turn right" : diff > 0 ? "Slight right" : diff < -45 ? "Turn left" : "Slight left";
-    const pointIndex = closestGeometryIndex(geometry, currentPoint);
+    const crossingStarts = !!decisionPoint.roadCrossingToNext && !navigationPath[index - 1]?.roadCrossingToNext;
+    const segmentLength = getDistanceFromLatLonInMeters(...currentPoint, ...nextPoint);
+    if (segmentLength < 0.5) continue;
+    let diff: number | undefined;
+    // Coincident points have no direction and can manufacture a turn.
+    if (previousPoint && getDistanceFromLatLonInMeters(...previousPoint, ...currentPoint) >= 0.5) {
+      const incomingBearing = getBearing(...previousPoint, ...currentPoint);
+      const outgoingBearing = getBearing(...currentPoint, ...nextPoint);
+      diff = outgoingBearing - incomingBearing;
+      if (diff > 180) diff -= 360;
+      if (diff < -180) diff += 360;
+      if (Math.abs(diff) <= 30 || (decisionPoint.connectionCount <= 2 && Math.abs(diff) < 50)) diff = undefined;
+    }
+    if (diff === undefined && !crossingStarts) continue;
+    let instruction = diff === undefined ? "Use the crosswalk" :
+      Math.abs(diff) >= 150 ? "Turn around" : diff > 45 ? "Turn right" : diff > 0 ? "Slight right" : diff < -45 ? "Turn left" : "Slight left";
+    let continuation: string | undefined;
+    if (diff !== undefined && crossingStarts) continuation = "then use the crosswalk";
+    else if (diff !== undefined && !navigationPath[index - 1]?.roadCrossingToNext && crossingAhead(navigationPath, index, 15)) {
+      continuation = "toward the crosswalk";
+    }
+    if (continuation) instruction += `${continuation.startsWith("then ") ? ", " : " "}${continuation}`;
+    // Route geometry normally includes every graph vertex, including repeated
+    // coordinates at the start or on different floors.
+    const matchingVertex = geometry[index] && geometry[index][0] === currentPoint[0] && geometry[index][1] === currentPoint[1];
+    const pointIndex = matchingVertex ? index : closestGeometryIndex(geometry, currentPoint);
     const lastStep = steps[steps.length - 1];
     // Smoothed geometry can have many vertices within a few meters. Merge
     // repeated instructions by walking distance rather than vertex count.
     if (lastStep && pointIndex <= lastStep.pointIndex) continue;
     if (lastStep && lastStep.instruction === instruction &&
         getSegmentDistance(geometry, lastStep.pointIndex, pointIndex) <= 10) continue;
-    steps.push({ instruction, pointIndex, turnDegrees: diff });
+    steps.push({ instruction, pointIndex, ...(diff !== undefined ? { turnDegrees: diff } : {}), ...(continuation ? { continuation } : {}) });
   }
   steps.push({ instruction: "Arrive at destination", pointIndex: geometry.length - 1 });
   return steps;
+}
+
+export function generateRouteDirections(
+  geometry: [number, number][],
+  navigationPath: NavigationPoint[],
+  indoor?: { entryPointIndex: number; directions: DirectionStep[] },
+): DirectionStep[] {
+  if (!indoor) return generateDirections(geometry, navigationPath);
+  const entryIndex = indoor.entryPointIndex;
+  const indoorPointCount = geometry.length - entryIndex;
+  const outdoorNavigationCount = navigationPath.length - indoorPointCount + 1;
+  // Generate outdoor and indoor turns separately: floors often share the
+  // same coordinates, so a global nearest-point lookup picks the wrong floor.
+  const steps = generateDirections(
+    geometry.slice(0, entryIndex + 1), navigationPath.slice(0, outdoorNavigationCount),
+  ).filter((step) => step.instruction !== "Arrive at destination");
+  steps.push(...indoor.directions);
+  steps.push({ instruction: "Arrive at destination", pointIndex: geometry.length - 1 });
+  return steps.sort((first, second) => first.pointIndex - second.pointIndex);
 }
 
 export function getSegmentDistance(geometry: [number, number][], startIndex: number, endIndex: number): number {

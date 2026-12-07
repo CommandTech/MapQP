@@ -187,6 +187,21 @@
     var destMarker = null;
     var isHeadingFocused = false;
     var routeData = null;
+    var indoorRouteData = null;
+    var indoorPlanUris = {};
+    var indoorOverlay = null;
+    var indoorRouteLines = [];
+    var indoorRouteOutlines = [];
+    var indoorTraversedLines = [];
+    var indoorRouteKey = null;
+    var indoorFloorId = null;
+    var indoorOverlayActivated = false;
+    var indoorInitialFitPending = false;
+    var indoorZoomActive = false;
+    var OUTDOOR_MIN_ZOOM = 0;
+    var OUTDOOR_MAX_ZOOM = 19;
+    var INDOOR_MIN_ZOOM = 18;
+    var INDOOR_MAX_ZOOM = 22;
     var currentCompassAngle = null;
     // Remain still until React Native supplies the device preference.
     window.reduceMotionEnabled = true;
@@ -194,6 +209,7 @@
     window.setRouteColor = function(color) {
       routeColor = color;
       if (remainingPolyline) remainingPolyline.setStyle({ color: routeColor });
+      indoorRouteLines.forEach(function(line) { line.setStyle({ color: routeColor }); });
     };
 
     // Safe before initMap and repeatable after load. No control reconstruction,
@@ -277,7 +293,8 @@
       if (!geometry || geometry.length < 2) {
         return {
           traversed: [],
-          remaining: geometry || []
+          remaining: geometry || [],
+          distanceSq: Infinity
         };
       }
 
@@ -308,7 +325,8 @@
 
       return {
         traversed: traversed,
-        remaining: remaining
+        remaining: remaining,
+        distanceSq: minDistanceSq
       };
     }
 
@@ -403,6 +421,337 @@
         animate: !window.reduceMotionEnabled
       });
     }
+
+    var GeoreferencedFloorPlan = L.Layer.extend({
+      initialize: function(imageUri, placement, widthPx, heightPx) {
+        this._imageUri = imageUri;
+        this._topLeft = L.latLng(placement.topLeft.lat, placement.topLeft.lng);
+        this._topRight = L.latLng(placement.topRight.lat, placement.topRight.lng);
+        this._bottomLeft = L.latLng(placement.bottomLeft.lat, placement.bottomLeft.lng);
+        this._widthPx = widthPx;
+        this._heightPx = heightPx;
+      },
+      onAdd: function(mapInstance) {
+        this._map = mapInstance;
+        this._image = L.DomUtil.create('img', 'leaflet-image-layer', mapInstance.getPanes().overlayPane);
+        var layer = this;
+        this._image.onerror = function() {
+          layer._failed = true;
+          if (indoorOverlay === layer) {
+            setIndoorZoomMode(false);
+            setIndoorBaseMapTint(false);
+            setOutdoorRouteVisible(true);
+            removeIndoorRouteLines();
+          }
+          console.error('Unable to display indoor floor plan image.');
+          if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage('INDOOR_PLAN_IMAGE_ERROR');
+        };
+        this._image.src = this._imageUri;
+        this._image.alt = '';
+        this._image.draggable = false;
+        this._image.style.width = this._widthPx + 'px';
+        this._image.style.height = this._heightPx + 'px';
+        this._image.style.opacity = '0.78';
+        this._image.style.pointerEvents = 'none';
+        this._image.style.transformOrigin = '0 0';
+        mapInstance.on('zoomend moveend viewreset rotate', this._reset, this);
+        mapInstance.on('zoomanim', this._animateZoom, this);
+        this._reset();
+      },
+      onRemove: function(mapInstance) {
+        mapInstance.off('zoomend moveend viewreset rotate', this._reset, this);
+        mapInstance.off('zoomanim', this._animateZoom, this);
+        L.DomUtil.remove(this._image);
+        this._image = null;
+        this._map = null;
+      },
+      _reset: function() {
+        this._updateTransform(null);
+      },
+      _animateZoom: function(event) {
+        this._updateTransform(event);
+      },
+      _updateTransform: function(zoomEvent) {
+        if (!this._map || !this._image) return;
+        var project = zoomEvent
+          ? function(latLng) {
+            return this._map._latLngToNewLayerPoint(latLng, zoomEvent.zoom, zoomEvent.center);
+          }.bind(this)
+          : this._map.latLngToLayerPoint.bind(this._map);
+        var topLeft = project(this._topLeft);
+        var topRight = project(this._topRight);
+        var bottomLeft = project(this._bottomLeft);
+        var a = (topRight.x - topLeft.x) / this._widthPx;
+        var b = (topRight.y - topLeft.y) / this._widthPx;
+        var c = (bottomLeft.x - topLeft.x) / this._heightPx;
+        var d = (bottomLeft.y - topLeft.y) / this._heightPx;
+        this._image.style.transform = 'matrix(' + [
+          a, b, c, d, topLeft.x, topLeft.y
+        ].join(',') + ')';
+      }
+    });
+
+    function removeIndoorOverlay() {
+      if (indoorOverlay && map) map.removeLayer(indoorOverlay);
+      indoorOverlay = null;
+    }
+
+    function setIndoorZoomMode(active) {
+      if (!map || indoorZoomActive === active) return;
+      indoorZoomActive = active;
+      // Widen the allowed range before narrowing it, so Leaflet can clamp the
+      // current zoom without briefly applying incompatible limits.
+      if (active) {
+        map.setMaxZoom(INDOOR_MAX_ZOOM);
+        map.setMinZoom(INDOOR_MIN_ZOOM);
+      } else {
+        map.setMinZoom(OUTDOOR_MIN_ZOOM);
+        map.setMaxZoom(OUTDOOR_MAX_ZOOM);
+      }
+      reportCamera('CAMERA_STATE');
+    }
+
+    function navigationFocusZoom() {
+      return indoorZoomActive ? map.getZoom() : OUTDOOR_MAX_ZOOM;
+    }
+
+    function removeIndoorRouteLines() {
+      indoorRouteLines.forEach(function(line) {
+        if (map) map.removeLayer(line);
+      });
+      indoorRouteLines = [];
+      indoorRouteOutlines.forEach(function(line) {
+        if (map) map.removeLayer(line);
+      });
+      indoorRouteOutlines = [];
+      indoorTraversedLines.forEach(function(line) {
+        if (map) map.removeLayer(line);
+      });
+      indoorTraversedLines = [];
+    }
+
+    function renderIndoorFloorRoute(floorGeometry, userLat, userLng) {
+      removeIndoorRouteLines();
+      if (!floorGeometry) return;
+
+      var segments = floorGeometry.segments || [];
+      var closestSegmentIndex = -1;
+      var closestSplit = null;
+      var closestDistanceSq = Infinity;
+      if (Number.isFinite(userLat) && Number.isFinite(userLng)) {
+        segments.forEach(function(segment, index) {
+          if (segment.length < 2) return;
+          var split = splitRouteAtUser(userLat, userLng, segment);
+          if (split.distanceSq < closestDistanceSq) {
+            closestSegmentIndex = index;
+            closestSplit = split;
+            closestDistanceSq = split.distanceSq;
+          }
+        });
+      }
+
+      function addRemainingRoute(geometry) {
+        if (geometry.length < 2) return;
+        indoorRouteOutlines.push(L.polyline(geometry, {
+          smoothFactor: 0,
+          color: '#ffffff',
+          weight: 10,
+          opacity: 1,
+          interactive: false
+        }).addTo(map));
+        indoorRouteLines.push(L.polyline(geometry, {
+          smoothFactor: 0,
+          color: routeColor,
+          weight: 6,
+          opacity: 0.95,
+          interactive: false
+        }).addTo(map));
+      }
+
+      segments.forEach(function(segment, index) {
+        if (segment.length < 2) return;
+        if (closestSegmentIndex < 0 || index > closestSegmentIndex) {
+          addRemainingRoute(segment);
+        } else if (index < closestSegmentIndex) {
+          indoorTraversedLines.push(createTraversedPolyline(segment));
+        } else {
+          if (closestSplit.traversed.length > 1) {
+            indoorTraversedLines.push(
+              createTraversedPolyline(closestSplit.traversed)
+            );
+          }
+          addRemainingRoute(closestSplit.remaining);
+        }
+      });
+    }
+
+    function updateIndoorDestinationVisibility() {
+      if (!destMarker) return;
+      var visible = !indoorOverlayActivated || !indoorRouteData ||
+        indoorRouteData.destinationFloorId === indoorFloorId;
+      destMarker.setOpacity(visible ? 1 : 0);
+    }
+
+    function setOutdoorRouteVisible(visible) {
+      if (remainingPolyline) remainingPolyline.setStyle({ opacity: visible ? 0.9 : 0 });
+      if (remainingOutline) remainingOutline.setStyle({ opacity: visible ? 1 : 0 });
+      if (traversedPolyline) traversedPolyline.setStyle({ opacity: visible ? 0.8 : 0 });
+      updateIndoorDestinationVisibility();
+    }
+
+    function setIndoorBaseMapTint(active) {
+      if (!map) return;
+      var tilePane = map.getPane('tilePane');
+      if (!tilePane) return;
+      tilePane.style.filter = active ? 'grayscale(1) brightness(0.72)' : '';
+      tilePane.style.opacity = active ? '0.7' : '';
+    }
+
+    function showIndoorFloor(floorId, fitMap) {
+      var floor = indoorRouteData && indoorRouteData.floors.find(function(item) {
+        return item.id === floorId;
+      });
+      var imageUri = indoorPlanUris[floorId];
+      if (!floor || !imageUri || !map) {
+        removeIndoorOverlay();
+        setIndoorZoomMode(false);
+        removeIndoorRouteLines();
+        setIndoorBaseMapTint(false);
+        setOutdoorRouteVisible(true);
+        return;
+      }
+
+      indoorFloorId = floorId;
+      removeIndoorOverlay();
+      removeIndoorRouteLines();
+      var placement = floor.plan.placement;
+      var bottomRight = [
+        placement.bottomLeft.lat + placement.topRight.lat - placement.topLeft.lat,
+        placement.bottomLeft.lng + placement.topRight.lng - placement.topLeft.lng
+      ];
+      var bounds = L.latLngBounds([
+        [placement.topLeft.lat, placement.topLeft.lng],
+        [placement.topRight.lat, placement.topRight.lng],
+        [placement.bottomLeft.lat, placement.bottomLeft.lng],
+        bottomRight
+      ]);
+      indoorOverlay = new GeoreferencedFloorPlan(
+        imageUri,
+        placement,
+        floor.plan.widthPx,
+        floor.plan.heightPx
+      ).addTo(map);
+      setIndoorZoomMode(true);
+      setIndoorBaseMapTint(true);
+      var floorGeometry = indoorRouteData.floorGeometry.find(function(item) {
+        return item.floorId === floorId;
+      });
+      var user = marker && marker.getLatLng();
+      renderIndoorFloorRoute(
+        floorGeometry,
+        user ? user.lat : null,
+        user ? user.lng : null
+      );
+      setOutdoorRouteVisible(false);
+      if (fitMap) {
+        indoorInitialFitPending = false;
+        map.fitBounds(bounds, {
+          padding: [36, 36],
+          maxZoom: INDOOR_MAX_ZOOM,
+          animate: !window.reduceMotionEnabled
+        });
+      }
+
+    }
+
+    function refreshIndoorOverlay(userLat, userLng) {
+      if (!map || !indoorRouteData) {
+        removeIndoorOverlay();
+        setIndoorZoomMode(false);
+        removeIndoorRouteLines();
+        setIndoorBaseMapTint(false);
+        setOutdoorRouteVisible(true);
+        return;
+      }
+
+      var entry = indoorRouteData.entryPoint;
+      if (!indoorOverlayActivated && entry &&
+          map.distance([userLat, userLng], [entry.latitude, entry.longitude]) <= 15) {
+        indoorOverlayActivated = true;
+        indoorInitialFitPending = true;
+        indoorFloorId = indoorRouteData.entryFloorId;
+        showIndoorFloor(indoorFloorId, true);
+        if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage('INDOOR_ROUTE_ACTIVE');
+      }
+      if (!indoorOverlayActivated) return;
+
+      if (!indoorOverlay && indoorFloorId) showIndoorFloor(indoorFloorId, indoorInitialFitPending);
+      else if (indoorOverlay && !indoorOverlay._failed) {
+        var floorGeometry = indoorRouteData.floorGeometry.find(function(item) {
+          return item.floorId === indoorFloorId;
+        });
+        renderIndoorFloorRoute(floorGeometry, userLat, userLng);
+      }
+    }
+
+    window.setIndoorNavigation = function(indoorData, imageUris) {
+      var nextRouteKey = indoorData
+        ? indoorData.buildingId + '|' + indoorData.roomId + '|' + indoorData.entryNodeId
+        : null;
+      var routeChanged = nextRouteKey !== indoorRouteKey;
+      if (routeChanged) {
+        var wasIndoorOverlayActivated = indoorOverlayActivated;
+        indoorOverlayActivated = false;
+        indoorInitialFitPending = false;
+        indoorFloorId = null;
+        removeIndoorOverlay();
+        setIndoorZoomMode(false);
+        removeIndoorRouteLines();
+        setIndoorBaseMapTint(false);
+        setOutdoorRouteVisible(true);
+        if (wasIndoorOverlayActivated && window.ReactNativeWebView) {
+          window.ReactNativeWebView.postMessage('INDOOR_ROUTE_INACTIVE');
+        }
+      }
+      indoorRouteKey = nextRouteKey;
+      indoorRouteData = indoorData;
+      indoorPlanUris = imageUris || {};
+      if (!indoorRouteData) {
+        indoorOverlayActivated = false;
+        indoorInitialFitPending = false;
+        indoorFloorId = null;
+        removeIndoorOverlay();
+        setIndoorZoomMode(false);
+        removeIndoorRouteLines();
+        setIndoorBaseMapTint(false);
+        setOutdoorRouteVisible(true);
+        return;
+      }
+
+      if (!indoorFloorId || !indoorRouteData.floors.some(function(floor) {
+        return floor.id === indoorFloorId;
+      })) indoorFloorId = indoorRouteData.entryFloorId;
+
+      var user = marker && marker.getLatLng();
+      if (user) refreshIndoorOverlay(user.lat, user.lng);
+      if (!routeChanged && indoorOverlayActivated && indoorFloorId && indoorOverlay &&
+          indoorOverlay._imageUri !== indoorPlanUris[indoorFloorId]) showIndoorFloor(indoorFloorId, false);
+    };
+
+    window.setIndoorFloor = function(floorId, floorGeometry) {
+      if (!indoorRouteData || !indoorOverlayActivated ||
+          !indoorRouteData.floors.some(function(floor) {
+            return floor.id === floorId;
+          })) return;
+      if (floorGeometry) {
+        indoorRouteData = Object.assign({}, indoorRouteData, {
+          floorGeometry: floorGeometry
+        });
+      }
+      if (floorId === indoorFloorId && indoorOverlay && !floorGeometry) return;
+      indoorFloorId = floorId;
+      showIndoorFloor(floorId, indoorInitialFitPending);
+    };
 
     // Camera-only commands never change routeData, markers, or GPS subscriptions.
     function reportCamera(type, command) {
@@ -532,6 +881,8 @@
       if (map) return;
 
       map = L.map('map', {
+        minZoom: OUTDOOR_MIN_ZOOM,
+        maxZoom: OUTDOOR_MAX_ZOOM,
         zoomControl: false,
         rotate: true,
         touchRotate: true,
@@ -541,7 +892,8 @@
       L.tileLayer(
         'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
         {
-          maxZoom: 19,
+          maxZoom: INDOOR_MAX_ZOOM,
+          maxNativeZoom: OUTDOOR_MAX_ZOOM,
           keepBuffer: 4,
           attribution: '&copy; OpenStreetMap contributors'
         }
@@ -662,7 +1014,7 @@
                 'HEADING_LOCKED'
               );
 
-              map.setView(marker.getLatLng(), 32, {
+              map.setView(marker.getLatLng(), navigationFocusZoom(), {
                 animate: !window.reduceMotionEnabled
               });
             } else {
@@ -866,7 +1218,7 @@
       }
 
       if (focused && marker && map) {
-        map.setView(marker.getLatLng(), 32, {
+        map.setView(marker.getLatLng(), navigationFocusZoom(), {
           animate: !window.reduceMotionEnabled
         });
       }
@@ -965,6 +1317,7 @@
       if (!map || !marker || !circle || !point) return;
       marker.setLatLng(point);
       circle.setLatLng(point);
+      refreshIndoorOverlay(point[0], point[1]);
       if (isHeadingFocused && !window.manualCameraExploration) {
         map.panTo(point, { animate: false });
       }
@@ -1026,11 +1379,12 @@
         circle.setLatLng(userLatLng);
       }
       circle.setRadius(acc);
+      refreshIndoorOverlay(userLat, userLng);
 
       if (isHeadingFocused && !motionEnabled) {
         map.setView(
           userLatLng,
-          Math.max(map.getZoom(), 32),
+          indoorZoomActive ? map.getZoom() : Math.max(map.getZoom(), OUTDOOR_MAX_ZOOM),
           { animate: !window.reduceMotionEnabled }
         );
       }
@@ -1065,6 +1419,7 @@
         remainingPolyline = createRemainingPolyline(
           split.remaining
         );
+        if (indoorOverlay && !indoorOverlay._failed) setOutdoorRouteVisible(false);
 
         // GPS updates must not replace a DOM element in the accessibility tree.
         if (destMarker) {

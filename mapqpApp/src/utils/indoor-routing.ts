@@ -1,0 +1,508 @@
+import type { Building } from "./map-logic";
+import type { NavigationPoint, RoutePoint, WalkingRoute } from "./routing";
+import { generateDirections, type DirectionStep } from "./navigation-directions";
+
+type IndoorNode = [id: string, latitude: number, longitude: number];
+type IndoorConnection = {
+  to: string;
+  kind?: string;
+  seconds?: number;
+};
+type IndoorRoom = {
+  id: string;
+  name: string;
+  floor: string;
+  doors: string[];
+};
+type IndoorFloor = {
+  id: string;
+  label: string;
+  plan: {
+    asset: string;
+    widthPx: number;
+    heightPx: number;
+    placement: {
+      topLeft: { lat: number; lng: number };
+      topRight: { lat: number; lng: number };
+      bottomLeft: { lat: number; lng: number };
+    };
+  };
+};
+type IndoorPressureProfile = {
+  floors: { floorId: string; relativePressureHpa: number }[];
+};
+type IndoorRouteData = {
+  schemaVersion: number;
+  buildingId: string;
+  name: string;
+  nodes: IndoorNode[];
+  nodeDetails: Record<string, { floor?: string; kind?: string; name?: string }>;
+  connections: Record<string, IndoorConnection[]>;
+  entrances: { node: string }[];
+  rooms: IndoorRoom[];
+  floors: IndoorFloor[];
+  pressureProfile?: IndoorPressureProfile;
+};
+
+const WALKING_SPEED_METERS_PER_SECOND = 1.4;
+const indoorDataContext = require.context("../data", false, /\.json$/);
+const floorPlanAssetContext = require.context(
+  "../../assets/floor-plans",
+  true,
+  /\.(png|jpe?g|webp)$/i,
+);
+
+function unwrapDefaultExport(value: unknown): unknown {
+  if (typeof value === "object" && value !== null && "default" in value) {
+    return value.default;
+  }
+  return value;
+}
+
+function isIndoorRouteData(value: unknown): value is IndoorRouteData {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return record.schemaVersion === 1 &&
+    typeof record.buildingId === "string" &&
+    typeof record.name === "string" &&
+    Array.isArray(record.nodes) &&
+    record.nodeDetails !== null && typeof record.nodeDetails === "object" &&
+    record.connections !== null && typeof record.connections === "object" &&
+    Array.isArray(record.entrances) &&
+    Array.isArray(record.rooms) &&
+    Array.isArray(record.floors);
+}
+
+const indoorDataByBuildingId = new Map<string, IndoorRouteData>();
+for (const key of indoorDataContext.keys()) {
+  const routeData = unwrapDefaultExport(indoorDataContext(key));
+  if (isIndoorRouteData(routeData)) {
+    indoorDataByBuildingId.set(routeData.buildingId, routeData);
+  }
+}
+
+const floorPlanAssetModules = new Map<string, number>();
+for (const key of floorPlanAssetContext.keys()) {
+  const assetKey = key
+    .replace(/^\.\//, "")
+    .replace(/\.(png|jpe?g|webp)$/i, "");
+  floorPlanAssetModules.set(assetKey, floorPlanAssetContext<number>(key));
+}
+
+export type IndoorFloorChange = {
+  pointIndex: number;
+  floorId: string;
+  instruction: string;
+};
+
+export type IndoorRouteDescriptor = {
+  buildingId: string;
+  buildingName: string;
+  roomId: string;
+  entryNodeId: string;
+  entryPoint: RoutePoint;
+  entryFloorId: string;
+  destinationFloorId: string;
+  avoidStairs: boolean;
+  floors: IndoorFloor[];
+  pressureProfile?: IndoorPressureProfile;
+  floorGeometry: { floorId: string; segments: [number, number][][] }[];
+  floorChanges: IndoorFloorChange[];
+  directions: DirectionStep[];
+  entryPointIndex: number;
+};
+
+export type IndoorBuildingRoomRoute = WalkingRoute & {
+  destination: RoutePoint;
+  indoor: IndoorRouteDescriptor;
+};
+
+function distanceMeters(
+  a: Pick<RoutePoint, "latitude" | "longitude">,
+  b: Pick<RoutePoint, "latitude" | "longitude">,
+) {
+  const radians = Math.PI / 180;
+  const dLat = (b.latitude - a.latitude) * radians;
+  const dLng = (b.longitude - a.longitude) * radians;
+  const lat1 = a.latitude * radians;
+  const lat2 = b.latitude * radians;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+function getRoomDisplayName(room: IndoorRoom, building: IndoorRouteData) {
+  return room.name.replace(/^Room (?=\d)/, `${building.name} `);
+}
+
+function createIndoorGraph(data: IndoorRouteData, avoidStairs: boolean) {
+  const positions = new Map(data.nodes.map(([id, latitude, longitude]) => [
+    id,
+    { latitude, longitude },
+  ]));
+  const connectionsByNode = new Map<string, IndoorConnection[]>();
+  for (const [from, connections] of Object.entries(data.connections)) {
+    for (const connection of connections) {
+      connectionsByNode.set(from, [...(connectionsByNode.get(from) ?? []), connection]);
+      connectionsByNode.set(connection.to, [
+        ...(connectionsByNode.get(connection.to) ?? []),
+        { ...connection, to: from },
+      ]);
+    }
+  }
+  const allowedConnections = (nodeId: string) => (connectionsByNode.get(nodeId) ?? [])
+    .filter((connection) => !(avoidStairs && connection.kind === "stairs"));
+  return { positions, allowedConnections };
+}
+
+function findIndoorPath(
+  building: IndoorRouteData,
+  room: IndoorRoom,
+  startNodeId: string,
+  graph: ReturnType<typeof createIndoorGraph>,
+) {
+  const distances = new Map<string, number>([[startNodeId, 0]]);
+  const previous = new Map<string, { nodeId: string; connection: IndoorConnection }>();
+  const visited = new Set<string>();
+
+  while (true) {
+    let current: string | undefined;
+    let currentDistance = Number.POSITIVE_INFINITY;
+    for (const [nodeId, distance] of distances) {
+      if (!visited.has(nodeId) && distance < currentDistance) {
+        current = nodeId;
+        currentDistance = distance;
+      }
+    }
+    if (!current) break;
+    visited.add(current);
+
+    for (const connection of graph.allowedConnections(current)) {
+      if (!graph.positions.has(connection.to)) continue;
+      const currentPosition = graph.positions.get(current)!;
+      const nextPosition = graph.positions.get(connection.to)!;
+      const distance = distanceMeters(currentPosition, nextPosition);
+      const connectorSeconds = connection.kind === "stairs" || connection.kind === "elevator"
+        ? connection.seconds ?? 0
+        : 0;
+      const cost = currentDistance + distance + connectorSeconds * WALKING_SPEED_METERS_PER_SECOND;
+      if (cost < (distances.get(connection.to) ?? Number.POSITIVE_INFINITY)) {
+        distances.set(connection.to, cost);
+        previous.set(connection.to, { nodeId: current, connection });
+      }
+    }
+  }
+
+  const destinationNodeId = room.doors
+    .filter((door) => distances.has(door))
+    .sort((a, b) => distances.get(a)! - distances.get(b)!)[0];
+  if (!destinationNodeId) {
+    throw new Error(`No indoor route was found to ${getRoomDisplayName(room, building)}.`);
+  }
+
+  const path = [destinationNodeId];
+  while (path[0] !== startNodeId) {
+    const step = previous.get(path[0]);
+    if (!step) {
+      throw new Error(`The indoor route to ${getRoomDisplayName(room, building)} is incomplete.`);
+    }
+    path.unshift(step.nodeId);
+  }
+  return { path, destinationNodeId, previous };
+}
+
+function getFloorGeometry(
+  data: IndoorRouteData,
+  path: string[],
+  fallbackFloor: string,
+  positions: Map<string, Pick<RoutePoint, "latitude" | "longitude">>,
+) {
+  const floorGeometry = new Map<string, [number, number][][]>();
+  let segmentFloorId: string | null = null;
+  let segment: [number, number][] | null = null;
+  for (const nodeId of path) {
+    const floorId = data.nodeDetails[nodeId]?.floor ?? fallbackFloor;
+    if (floorId !== segmentFloorId) {
+      segmentFloorId = floorId;
+      segment = [];
+      floorGeometry.set(floorId, [...(floorGeometry.get(floorId) ?? []), segment]);
+    }
+    const point = positions.get(nodeId)!;
+    segment!.push([point.latitude, point.longitude]);
+  }
+  return Array.from(floorGeometry, ([floorId, segments]) => ({ floorId, segments }));
+}
+
+// Use local east/north coordinates so left and right do not depend on the
+// orientation of the floor-plan image.
+function directionVector(from: Pick<RoutePoint, "latitude" | "longitude">, to: Pick<RoutePoint, "latitude" | "longitude">) {
+  return {
+    x: (to.longitude - from.longitude) * Math.cos(from.latitude * Math.PI / 180),
+    y: to.latitude - from.latitude,
+  };
+}
+
+function ordinal(value: number) {
+  const lastTwo = value % 100;
+  const suffix = lastTwo >= 11 && lastTwo <= 13 ? "th" :
+    value % 10 === 1 ? "st" : value % 10 === 2 ? "nd" : value % 10 === 3 ? "rd" : "th";
+  return `${value}${suffix}`;
+}
+
+function getRoomApproach(
+  data: IndoorRouteData,
+  room: IndoorRoom,
+  path: string[],
+  graph: ReturnType<typeof createIndoorGraph>,
+) {
+  const doorIndex = path.length - 1;
+  const hallIndex = doorIndex - 1;
+  const floor = data.nodeDetails[path[doorIndex]]?.floor;
+  if (hallIndex < 1 || data.nodeDetails[path[hallIndex]]?.floor !== floor) return null;
+  const position = (index: number) => graph.positions.get(path[index])!;
+  let start = hallIndex;
+  let heading: ReturnType<typeof directionVector> | null = null;
+  while (start > 0 && data.nodeDetails[path[start - 1]]?.floor === floor) {
+    if (data.nodeDetails[path[start - 1]]?.kind === "door" ||
+        data.nodeDetails[path[start - 1]]?.kind === "stairs" ||
+        data.nodeDetails[path[start - 1]]?.kind === "elevator") break;
+    const candidate = directionVector(position(start - 1), position(start));
+    const magnitude = Math.hypot(candidate.x, candidate.y);
+    if (magnitude < 1e-10) break;
+    if (heading) {
+      const cosAngle = (candidate.x * heading.x + candidate.y * heading.y) /
+        (magnitude * Math.hypot(heading.x, heading.y));
+      if (cosAngle < Math.cos(30 * Math.PI / 180)) break;
+    }
+    heading = candidate;
+    start--;
+  }
+  if (!heading) return null;
+  const doorVector = directionVector(position(hallIndex), position(doorIndex));
+  const cross = heading.x * doorVector.y - heading.y * doorVector.x;
+  const denominator = Math.hypot(heading.x, heading.y) * Math.hypot(doorVector.x, doorVector.y);
+  if (!denominator || Math.abs(cross / denominator) < 0.5) return null;
+  const side = cross > 0 ? "left" : "right";
+  const knownDoors = new Set(data.rooms.filter((candidate) => candidate.floor === floor).flatMap((candidate) => candidate.doors));
+  const passedDoors: Pick<RoutePoint, "latitude" | "longitude">[] = [];
+  let ambiguousOrder = false;
+  for (let index = start; index <= hallIndex; index++) {
+    for (const connection of graph.allowedConnections(path[index])) {
+      if (!knownDoors.has(connection.to) || connection.to === path[doorIndex]) continue;
+      const door = graph.positions.get(connection.to);
+      if (!door) continue;
+      if (distanceMeters(door, position(doorIndex)) < 1) continue;
+      const vector = directionVector(position(index), door);
+      const candidateCross = heading.x * vector.y - heading.y * vector.x;
+      const candidateDenominator = Math.hypot(heading.x, heading.y) * Math.hypot(vector.x, vector.y);
+      if (!candidateDenominator || candidateCross * cross <= 0 || Math.abs(candidateCross / candidateDenominator) < 0.5) continue;
+      if (index === hallIndex) {
+        const alongMeters = ((vector.x - doorVector.x) * heading.x + (vector.y - doorVector.y) * heading.y) /
+          Math.hypot(heading.x, heading.y) * 111320;
+        if (alongMeters > 0.5) continue;
+        if (alongMeters >= -0.5) { ambiguousOrder = true; continue; }
+      }
+      // Different room records can refer to the same physical doorway.
+      if (!passedDoors.some((existing) => distanceMeters(existing, door) < 1)) passedDoors.push(door);
+    }
+  }
+  if (ambiguousOrder) return { start, instruction: `enter ${getRoomDisplayName(room, data)} on your ${side}` };
+  const count = passedDoors.length + 1;
+  return { start, instruction: `enter the ${ordinal(count)} door on your ${side} for ${getRoomDisplayName(room, data)}` };
+}
+
+export function getIndoorFloorPlanAssetModule(asset: string) {
+  const assetKey = asset
+    .replace(/^\.\//, "")
+    .replace(/\.(png|jpe?g|webp)$/i, "");
+  return floorPlanAssetModules.get(assetKey);
+}
+
+export function addIndoorRoomDestinations(buildings: Building[]): Building[] {
+  const additionalRooms: Building[] = [];
+  const buildingsWithRooms = buildings.map((building) => {
+    const data = indoorDataByBuildingId.get(building.id);
+    if (!data) return building;
+
+    const floorsById = new Map(data.floors.map((floor) => [floor.id, floor]));
+    const rooms = data.rooms.filter((room) => room.doors.length > 0).map((room) => {
+      const floor = floorsById.get(room.floor);
+      return {
+        id: room.id,
+        name: getRoomDisplayName(room, data),
+        entrances: building.entrances,
+        indoorBuildingId: data.buildingId,
+        indoorRoomId: room.id,
+        indoorFloor: floor?.label ?? room.floor,
+      };
+    });
+    additionalRooms.push(...rooms);
+    return { ...building, indoorRooms: rooms };
+  });
+
+  return [...buildingsWithRooms, ...additionalRooms];
+}
+
+export function getIndoorRoomRoute(
+  buildingId: string,
+  roomId: string,
+  outdoorEntrance: Pick<RoutePoint, "latitude" | "longitude">,
+  avoidStairs: boolean,
+  outdoorPointCount: number,
+): IndoorBuildingRoomRoute {
+  const data = indoorDataByBuildingId.get(buildingId);
+  if (!data) throw new Error(`Indoor route data is unavailable for ${buildingId}.`);
+  const room = data.rooms.find((candidate) => candidate.id === roomId);
+  if (!room) throw new Error(`That ${data.name} room is not in the indoor map.`);
+
+  const graph = createIndoorGraph(data, avoidStairs);
+  const entranceNodeId = data.entrances
+    .map(({ node }) => node)
+    .filter((node) => graph.positions.has(node))
+    .sort((a, b) => distanceMeters(graph.positions.get(a)!, outdoorEntrance) -
+      distanceMeters(graph.positions.get(b)!, outdoorEntrance))[0];
+  if (!entranceNodeId) throw new Error(`${data.name}'s indoor entrances are unavailable.`);
+
+  const { path, destinationNodeId, previous } = findIndoorPath(data, room, entranceNodeId, graph);
+  const navigationPath: NavigationPoint[] = path.map((nodeId) => ({
+    coordinate: [graph.positions.get(nodeId)!.latitude, graph.positions.get(nodeId)!.longitude],
+    connectionCount: graph.allowedConnections(nodeId).length,
+  }));
+  const geometry = path.map((nodeId) => [
+    graph.positions.get(nodeId)!.latitude,
+    graph.positions.get(nodeId)!.longitude,
+  ] as [number, number]);
+  const floorGeometry = getFloorGeometry(data, path, room.floor, graph.positions);
+  let distance = 0;
+  let duration = 0;
+  const floorChanges: IndoorFloorChange[] = [];
+  const floorById = new Map(data.floors.map((floor) => [floor.id, floor]));
+  const entryPointIndex = Math.max(0, outdoorPointCount - 1);
+  let previousConnectorKind: string | undefined;
+
+  for (let index = 1; index < path.length; index++) {
+    const from = path[index - 1];
+    const to = path[index];
+    const connection = previous.get(to)!.connection;
+    const edgeDistance = distanceMeters(graph.positions.get(from)!, graph.positions.get(to)!);
+    distance += edgeDistance;
+    duration += edgeDistance / WALKING_SPEED_METERS_PER_SECOND;
+
+    if (connection.kind === "stairs" || connection.kind === "elevator") {
+      duration += connection.seconds ?? 0;
+      const nextFloorId = data.nodeDetails[to]?.floor;
+      const nextFloor = nextFloorId ? floorById.get(nextFloorId) : undefined;
+      const connectorName = data.nodeDetails[from]?.name;
+      if (nextFloor) {
+        const connector = connection.kind === "elevator" ? "the elevator" : "the stairs";
+        const instruction = `Take ${connector}${connectorName ? ` (${connectorName})` : ""} to ${nextFloor.label}`;
+        if (previousConnectorKind === connection.kind && floorChanges.length) {
+          floorChanges[floorChanges.length - 1].floorId = nextFloor.id;
+          floorChanges[floorChanges.length - 1].instruction = instruction;
+        } else {
+          floorChanges.push({ pointIndex: entryPointIndex + index - 1, floorId: nextFloor.id, instruction });
+        }
+      }
+    }
+    previousConnectorKind = connection.kind === "stairs" || connection.kind === "elevator" ? connection.kind : undefined;
+  }
+
+  // Bearings between floors are meaningless: produce turns independently on
+  // each floor and retain their exact index in the combined route geometry.
+  const directions: DirectionStep[] = [];
+  for (let start = 0; start < path.length;) {
+    const floorId = data.nodeDetails[path[start]]?.floor;
+    let end = start + 1;
+    while (end < path.length && data.nodeDetails[path[end]]?.floor === floorId) end++;
+    const floorDirections = generateDirections(geometry.slice(start, end), navigationPath.slice(start, end));
+    for (const step of floorDirections) {
+      if (step.instruction !== "Arrive at destination") directions.push({ ...step, pointIndex: entryPointIndex + start + step.pointIndex });
+    }
+    start = end;
+  }
+  const approach = getRoomApproach(data, room, path, graph);
+  if (approach) {
+    const startIndex = entryPointIndex + approach.start;
+    // The final turn towards the door is covered by the room instruction.
+    for (let index = directions.length - 1; index >= 0; index--) {
+      if (directions[index].pointIndex > startIndex) directions.splice(index, 1);
+    }
+    const turn = directions.find((step) => step.pointIndex === startIndex);
+    if (turn) {
+      turn.continuation = `then ${approach.instruction}`;
+      turn.instruction = `${turn.instruction}, ${turn.continuation}`;
+    } else {
+      directions.push({ pointIndex: startIndex, instruction: `Continue along the hallway, then ${approach.instruction}` });
+    }
+  } else if (path.length > 1) {
+    const pointIndex = entryPointIndex + path.length - 2;
+    for (let index = directions.length - 1; index >= 0; index--) {
+      if (directions[index].pointIndex === pointIndex) directions.splice(index, 1);
+    }
+    directions.push({ pointIndex, instruction: `Enter ${getRoomDisplayName(room, data)}` });
+  }
+  directions.push(...floorChanges.map(({ pointIndex, instruction }) => ({ pointIndex, instruction })));
+  directions.sort((first, second) => first.pointIndex - second.pointIndex);
+
+  const destination = graph.positions.get(destinationNodeId)!;
+  const entry = graph.positions.get(entranceNodeId)!;
+  const destinationFloorId = data.nodeDetails[destinationNodeId]?.floor ?? room.floor;
+  const entryFloorId = data.nodeDetails[entranceNodeId]?.floor ?? data.floors[0]?.id ?? "";
+  const destinationFloor = floorById.get(destinationFloorId);
+
+  return {
+    geometry,
+    navigationPath,
+    distance,
+    duration,
+    destination: {
+      ...destination,
+      label: `${getRoomDisplayName(room, data)}, ${destinationFloor?.label ?? data.name}`,
+    },
+    indoor: {
+      buildingId: data.buildingId,
+      buildingName: data.name,
+      roomId: room.id,
+      entryNodeId: entranceNodeId,
+      entryPoint: { ...entry, label: `${data.name} entrance` },
+      entryFloorId,
+      destinationFloorId,
+      avoidStairs,
+      floors: data.floors,
+      pressureProfile: data.pressureProfile,
+      floorGeometry,
+      floorChanges,
+      directions,
+      entryPointIndex,
+    },
+  };
+}
+
+export function getIndoorFloorRouteGeometry(
+  buildingId: string,
+  roomId: string,
+  floorId: string,
+  currentPosition: Pick<RoutePoint, "latitude" | "longitude">,
+  avoidStairs: boolean,
+) {
+  const data = indoorDataByBuildingId.get(buildingId);
+  if (!data) throw new Error(`Indoor route data is unavailable for ${buildingId}.`);
+  const room = data.rooms.find((candidate) => candidate.id === roomId);
+  if (!room) throw new Error(`That ${data.name} room is not in the indoor map.`);
+
+  const graph = createIndoorGraph(data, avoidStairs);
+  const startNodeId = data.nodes
+    .map(([nodeId]) => nodeId)
+    .filter((nodeId) => data.nodeDetails[nodeId]?.floor === floorId)
+    .sort((a, b) => distanceMeters(graph.positions.get(a)!, currentPosition) -
+      distanceMeters(graph.positions.get(b)!, currentPosition))[0];
+  if (!startNodeId) throw new Error(`No indoor route nodes were found on ${floorId}.`);
+
+  const { path } = findIndoorPath(data, room, startNodeId, graph);
+  const floorGeometry = getFloorGeometry(data, path, room.floor, graph.positions);
+  const currentFloorSegment = floorGeometry.find((floor) => floor.floorId === floorId)?.segments[0];
+  if (currentFloorSegment) currentFloorSegment.unshift([
+    currentPosition.latitude,
+    currentPosition.longitude,
+  ]);
+  return floorGeometry;
+}

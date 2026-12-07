@@ -39,6 +39,8 @@ export type WalkingRoute = {
 export type NavigationPoint = {
   coordinate: [number, number];
   connectionCount: number;
+  // Applies to the route segment from this point to the next point.
+  roadCrossingToNext?: boolean;
 };
 
 export type WalkwayDebugOverlay = {
@@ -58,6 +60,7 @@ export type GraphEdge = {
   accessible: boolean;
   indoor: boolean;
   roadCrossing: boolean;
+  crossingDistance?: number;
 };
 
 // Named flags make connection data readable without knowing tuple positions.
@@ -468,14 +471,23 @@ function findLocalWalkingRoute(
     return [node.latitude, node.longitude] as [number, number];
   });
 
-  const navigationPath = path.map((nodeId) => ({
+  const navigationPath = path.map((nodeId, index) => ({
     coordinate: nodeById(nodeId),
     connectionCount: (edges.get(nodeId) ?? []).filter(
       (edge) => isEdgeAllowed(edge, preferences)
     ).length,
-  })).map(({ coordinate, connectionCount }) => ({
+    // A synthetic attachment can end at the curb without entering the
+    // crossing. Its projected crossing distance distinguishes those cases.
+    roadCrossingToNext: (() => {
+      const edge = (edges.get(nodeId) ?? []).find((candidate) => candidate.nodeId === path[index + 1]);
+      if (!edge?.roadCrossing) return false;
+      return nodeId === startId || path[index + 1] === destinationId
+        ? (edge.crossingDistance ?? 0) > 0.5 : true;
+    })(),
+  })).map(({ coordinate, connectionCount, roadCrossingToNext }) => ({
     coordinate: [coordinate.latitude, coordinate.longitude] as [number, number],
     connectionCount,
+    ...(roadCrossingToNext ? { roadCrossingToNext: true } : {}),
   }));
   const distance = path.slice(1).reduce((total, id, index) => total +
     (edges.get(path[index])!.find(edge => edge.nodeId === id)!.distance), 0);
@@ -591,6 +603,7 @@ function nearestEdges(
           accessible: neighbor.accessible,
           indoor: neighbor.indoor,
           roadCrossing: neighbor.roadCrossing,
+          crossingDistance: neighbor.roadCrossing ? distToFrom : undefined,
         },
         {
           nodeId: toNode.id,
@@ -598,6 +611,7 @@ function nearestEdges(
           accessible: neighbor.accessible,
           indoor: neighbor.indoor,
           roadCrossing: neighbor.roadCrossing,
+          crossingDistance: neighbor.roadCrossing ? distToTo : undefined,
         },
       ];
     }

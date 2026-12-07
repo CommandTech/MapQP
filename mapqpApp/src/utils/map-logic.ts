@@ -1,4 +1,4 @@
-import { generateDirections, formatDirectionInstruction } from "./navigation-directions";
+import { generateRouteDirections, formatDirectionInstruction } from "./navigation-directions";
 export { generateDirections, formatDirectionInstruction } from "./navigation-directions";
 import type { NavigationStartupSession } from "../hooks/use-navigation-start-focus";
 import { useSettings } from "@/context/settings-context";
@@ -14,6 +14,7 @@ import { useFocusEffect } from "expo-router";
 import { NavigationSpeech, initialSpeechStages, type StepSpeechStage } from "./navigation-speech";
 import { syncBackgroundNavigation, stopBackgroundNavigation, getSavedBackgroundRoute } from "./background-navigation";
 import { addNavigationExitListener, consumeNavigationExit } from "../../modules/navigation-notification";
+import { getIndoorRoomRoute, type IndoorRouteDescriptor } from "./indoor-routing";
 
 export type Point = {
   latitude: number;
@@ -28,6 +29,7 @@ export type RoutePlan = WalkingRoute & {
   arrivalTime: number;
   origin: Point;
   destination: Point;
+  indoor?: IndoorRouteDescriptor;
 };
 
 export type Building = {
@@ -40,6 +42,10 @@ export type Building = {
     floor?: number;
     accessibility: boolean;
   }[];
+  indoorBuildingId?: string;
+  indoorRoomId?: string;
+  indoorFloor?: string;
+  indoorRooms?: readonly Building[];
 };
 
 export type Coordinates = {
@@ -65,6 +71,7 @@ export type DirectionStep = {
   instruction: string;
   pointIndex: number;
   turnDegrees?: number;
+  continuation?: string;
 };
 
 type OrientationPrompt = {
@@ -75,6 +82,7 @@ type OrientationPrompt = {
 type RouteCandidate = WalkingRoute & {
   origin: Point;
   destination: Point;
+  indoor?: IndoorRouteDescriptor;
 };
 
 const BASE_MAX_SAMPLE_AGE_MS = 20_000;
@@ -534,10 +542,39 @@ export function useMapNavigation(buildings: Building[]) {
           label: `${selectedBuilding.name} ${entrance.name}`,
         };
         try {
-          return {
-            ...(await routeBetween(origin, destination, options, currentCoords ? motionHeadingRef.current : undefined)),
+          const outdoorRoute = await routeBetween(
             origin,
             destination,
+            options,
+            currentCoords ? motionHeadingRef.current : undefined,
+          );
+          if (!selectedBuilding.indoorRoomId && !selectedBuilding.indoorBuildingId) {
+            return {
+              ...outdoorRoute,
+              origin,
+              destination,
+            };
+          }
+          if (!selectedBuilding.indoorRoomId || !selectedBuilding.indoorBuildingId) {
+            throw new Error("Indoor room destination data is incomplete.");
+          }
+
+          const indoorRoute = getIndoorRoomRoute(
+            selectedBuilding.indoorBuildingId,
+            selectedBuilding.indoorRoomId,
+            entrance,
+            options.avoidStairs,
+            outdoorRoute.geometry.length,
+          );
+          return {
+            ...outdoorRoute,
+            geometry: outdoorRoute.geometry.concat(indoorRoute.geometry.slice(1)),
+            navigationPath: outdoorRoute.navigationPath.concat(indoorRoute.navigationPath.slice(1)),
+            distance: outdoorRoute.distance + indoorRoute.distance,
+            duration: outdoorRoute.duration + indoorRoute.duration,
+            origin,
+            destination: indoorRoute.destination,
+            indoor: indoorRoute.indoor,
           };
         } catch {
           return null;
@@ -591,7 +628,7 @@ export function useMapNavigation(buildings: Building[]) {
       surveyRouteJourneyRef.current = surveyJourneyRef.current;
       setRoute(selectedRoute);
       setRouteDestinationBuilding(targetBuilding);
-      const steps = generateDirections(selectedRoute.geometry, selectedRoute.navigationPath);
+      const steps = generateRouteDirections(selectedRoute.geometry, selectedRoute.navigationPath, selectedRoute.indoor);
       setRouteSteps(steps);
       setCurrentRouteIndex(0);
       const newNavigation = spokenDestinationRef.current !== targetBuilding;

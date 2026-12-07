@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unity Hall · Route graph editor</title>
+<style>
+  :root { color-scheme: light; --ink:#203437; --muted:#657575; --line:#dce5e1; --paper:#fffefa; --surface:#f3f6f2; --teal:#23626a; --teal-dark:#194a50; --accent:#e5a45d; --danger:#a23f3b; font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+  * { box-sizing:border-box; }
+  body { margin:0; color:var(--ink); background:#edf2ee; }
+  button, input, select { font:inherit; }
+  button, .file-button { border:1px solid #cfdcd7; background:#fff; color:var(--ink); border-radius:9px; padding:9px 12px; cursor:pointer; font-size:13px; font-weight:650; transition:background .15s,border-color .15s; }
+  button:hover, .file-button:hover { background:#f2f8f5; border-color:#a5bdb4; }
+  button:focus-visible, input:focus-visible, select:focus-visible, .file-button:focus-within { outline:3px solid #9cd1c2; outline-offset:2px; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  button.primary, .file-button.primary { background:var(--teal); color:white; border-color:var(--teal); }
+  button.primary:hover, .file-button.primary:hover { background:var(--teal-dark); }
+  button.active { background:#e2f1ed; color:#174e50; border-color:#5b9e94; }
+  button.danger { color:var(--danger); border-color:#eccfcb; }
+  header { min-height:76px; background:var(--paper); border-bottom:1px solid var(--line); display:flex; gap:20px; align-items:center; justify-content:space-between; padding:14px 24px; }
+  .brand { display:flex; align-items:center; gap:13px; min-width:220px; }
+  .brand-mark { width:40px; height:40px; display:grid; place-items:center; background:#e2f1eb; color:var(--teal); border-radius:11px; }
+  .brand-mark svg { width:23px; height:23px; }
+  h1 { font-size:16px; line-height:1.2; letter-spacing:-.02em; margin:0 0 3px; }
+  .subtitle, .muted { color:var(--muted); font-size:12px; }
+  .header-actions, .tool-group { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .file-button { display:inline-flex; align-items:center; }
+  .file-button input { position:absolute; width:1px; height:1px; opacity:0; overflow:hidden; }
+  .status { font-size:12px; color:var(--muted); display:flex; gap:6px; align-items:center; }
+  .status-dot { height:7px; width:7px; background:#9faeaa; border-radius:50%; }
+  .status.dirty .status-dot { background:#d98b3c; }
+  main { display:grid; grid-template-columns:235px minmax(320px,1fr) 300px; height:calc(100vh - 76px); min-height:560px; }
+  aside { background:var(--paper); min-height:0; overflow:auto; }
+  .left { border-right:1px solid var(--line); }
+  .right { border-left:1px solid var(--line); }
+  .panel { padding:20px 17px; border-bottom:1px solid #e9efeb; }
+  .eyebrow { margin:0 0 8px; color:#83928e; font-size:10px; letter-spacing:.12em; font-weight:800; text-transform:uppercase; }
+  h2 { margin:0; font-size:15px; letter-spacing:-.02em; }
+  h3 { margin:0 0 11px; font-size:13px; }
+  .description { color:var(--muted); font-size:12px; line-height:1.55; margin:7px 0 0; }
+  .floor-list { display:grid; gap:5px; margin-top:14px; }
+  .floor { text-align:left; border-color:transparent; background:transparent; padding:10px 11px; display:flex; justify-content:space-between; align-items:center; }
+  .floor.active { background:#e7f3ee; border-color:#e7f3ee; }
+  .floor small { color:var(--muted); font-weight:500; }
+  .search { width:100%; margin:11px 0 9px; }
+  input, select { width:100%; border:1px solid #d4dfd9; border-radius:8px; padding:9px 10px; background:white; color:var(--ink); font-size:13px; }
+  .node-list { max-height:300px; overflow:auto; display:grid; gap:3px; }
+  .node-item { width:100%; background:transparent; border:0; text-align:left; display:flex; gap:8px; align-items:center; padding:7px 8px; overflow:hidden; font-size:12px; }
+  .node-item span:last-child { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .node-item.active { background:#e8f3ef; }
+  .dot { width:8px; height:8px; flex:none; border-radius:50%; background:#2f7f7b; }
+  .dot.door { background:#c98139; } .dot.elevator { background:#7367a5; } .dot.stairs { background:#bd6857; } .dot.entrance { background:#3b75aa; }
+  .legend { display:flex; flex-wrap:wrap; gap:9px 12px; color:var(--muted); font-size:11px; line-height:1; }
+  .legend span { display:flex; gap:5px; align-items:center; }
+  .workspace { min-width:0; min-height:0; display:flex; flex-direction:column; }
+  .toolbar { background:#f8faf7; padding:13px 18px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+  .workspace-title { display:flex; gap:8px; align-items:baseline; margin-right:8px; }
+  .workspace-title strong { font-size:14px; }
+  .workspace-title span { font-size:11px; color:var(--muted); }
+  .canvas-wrap { flex:1; position:relative; min-height:320px; overflow:hidden; background-color:#e9efeb; background-image:radial-gradient(#cbd9d1 0.7px, transparent .7px); background-size:18px 18px; }
+  #map { display:block; width:100%; height:100%; touch-action:none; cursor:grab; }
+  #map.adding { cursor:crosshair; } #map.dragging { cursor:grabbing; }
+  #map .edge { stroke:#679d92; stroke-width:3; vector-effect:non-scaling-stroke; cursor:pointer; }
+  #map .edge.selected { stroke:#e29a4c; stroke-width:5; }
+  #map .edge-hit { stroke:transparent; stroke-width:15; vector-effect:non-scaling-stroke; cursor:pointer; }
+  #map .node { stroke:#fff; stroke-width:2; vector-effect:non-scaling-stroke; cursor:pointer; }
+  #map .node.selected { stroke:#e79b45; stroke-width:4; }
+  #map text.node-label { font-size:10px; font-weight:700; fill:#243e3e; paint-order:stroke; stroke:white; stroke-width:3px; stroke-linejoin:round; pointer-events:none; }
+  .map-message { position:absolute; left:18px; top:16px; max-width:min(420px,calc(100% - 36px)); padding:10px 13px; background:#fffefaee; border:1px solid #e0eae3; border-radius:10px; box-shadow:0 4px 15px #1e49301a; font-size:12px; line-height:1.45; pointer-events:none; }
+  .map-controls { position:absolute; bottom:18px; right:18px; display:flex; gap:6px; }
+  .map-controls button { min-width:35px; padding:8px; box-shadow:0 3px 10px #1e49301a; }
+  .empty { color:var(--muted); font-size:13px; line-height:1.6; }
+  .inspector-header { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; }
+  .badge { color:#32675b; background:#e5f3ec; border-radius:20px; padding:4px 8px; font-size:10px; font-weight:700; white-space:nowrap; }
+  .field { display:block; margin:13px 0; font-size:11px; font-weight:700; color:#657b73; }
+  .field input, .field select { display:block; margin-top:6px; color:var(--ink); font-weight:500; }
+  .field small { display:block; font-weight:400; line-height:1.45; margin-top:5px; color:var(--muted); }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .actions { display:flex; gap:7px; flex-wrap:wrap; margin-top:17px; }
+  .actions button { flex:1; }
+  .links { display:grid; gap:6px; margin-top:10px; }
+  .link-row { display:flex; justify-content:space-between; align-items:center; gap:8px; border:1px solid #e3ebe6; border-radius:8px; background:#fff; padding:8px 9px; text-align:left; width:100%; font-size:11px; }
+  .link-row span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .link-row small { flex:none; color:var(--muted); }
+  .info { border-radius:9px; padding:11px; background:#edf6f1; color:#456b5d; font-size:12px; line-height:1.5; }
+  .notice { position:fixed; z-index:5; bottom:20px; left:50%; transform:translateX(-50%); max-width:90vw; background:#244449; color:white; border-radius:9px; padding:11px 15px; font-size:13px; box-shadow:0 8px 30px #193b3440; }
+  [hidden] { display:none !important; }
+  @media (max-width:1050px) { main { grid-template-columns:190px minmax(300px,1fr) 270px; } header { padding:12px 16px; } .panel { padding:16px 12px; } }
+  @media (max-width:760px) { header { align-items:flex-start; flex-direction:column; gap:10px; } main { height:auto; min-height:0; grid-template-columns:1fr; } .left { border-right:0; } .left .panel { padding:12px 16px; } .floor-list { display:flex; flex-wrap:wrap; margin-top:7px; } .floor { padding:7px; } .node-list { max-height:160px; } .workspace { min-height:58vh; } .canvas-wrap { min-height:420px; } .right { border:0; border-top:1px solid var(--line); } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 5l5-2 6 2 5-2v16l-5 2-6-2-5 2zM9 3v16M15 5v16"/><circle cx="12" cy="11" r="1.5"/></svg></div>
+    <div><h1>Unity Hall graph editor</h1><div class="subtitle">Floor plans &amp; indoor routes</div></div>
+  </div>
+  <div class="header-actions">
+    <span id="status" class="status"><span class="status-dot"></span><span id="statusText">No file loaded</span></span>
+    <label class="file-button">Open JSON<input id="fileInput" type="file" accept=".json,application/json"></label>
+    <button id="undoBtn" title="Ctrl+Z" disabled>Undo</button><button id="redoBtn" title="Ctrl+Shift+Z" disabled>Redo</button>
+    <button id="exportBtn" class="primary" disabled>Export JSON</button>
+  </div>
+</header>
+<main>
+  <aside class="left">
+    <div class="panel"><div class="eyebrow">Building</div><h2>Unity Hall</h2><p class="description">Choose a floor to explore its nodes and connections.</p><div id="floors" class="floor-list"></div></div>
+    <div class="panel"><div class="eyebrow">Graph</div><h3>Find a node</h3><input id="search" class="search" placeholder="Search IDs or names" aria-label="Search nodes" disabled><div id="nodeList" class="node-list"><div class="empty">Open the route JSON to begin.</div></div></div>
+    <div class="panel"><div class="eyebrow">Legend</div><div class="legend"><span><i class="dot"></i> Hallway</span><span><i class="dot door"></i> Door</span><span><i class="dot elevator"></i> Elevator</span><span><i class="dot stairs"></i> Stairs</span><span><i class="dot entrance"></i> Entrance</span></div></div>
+  </aside>
+  <section class="workspace" aria-label="Floor plan editor">
+    <div class="toolbar"><div class="workspace-title"><strong id="floorTitle">Floor plan</strong><span id="counts">Open a file to begin</span></div><div class="tool-group"><button id="selectBtn" class="active" disabled>Select / move</button><button id="addBtn" disabled>+ Add node</button><button id="connectBtn" disabled>Connect nodes</button><button id="labelsBtn" disabled>Labels: off</button></div></div>
+    <div class="canvas-wrap"><svg id="map" role="img" aria-label="Interactive floor plan with route nodes and connections"></svg><div id="mapMessage" class="map-message">Open <strong>src/data/unity-hall-route-points.json</strong> to start editing. The floor-plan images load from this project.</div><div class="map-controls"><button id="zoomOut" aria-label="Zoom out" disabled>−</button><button id="zoomIn" aria-label="Zoom in" disabled>+</button><button id="fitBtn" disabled>Fit</button></div></div>
+  </section>
+  <aside class="right"><div class="panel"><div class="eyebrow">Inspector</div><div id="inspector"><h2>Nothing selected</h2><p class="description">Select a node or connection on the plan to view and edit its details.</p></div></div><div class="panel"><div class="info"><strong>Your changes stay local.</strong><br>Export the JSON, then replace <code>src/data/unity-hall-route-points.json</code> in the project. The app uses the replaced file on its next build or reload.</div></div></aside>
+</main>
+<div id="notice" class="notice" role="status" hidden></div>
+<script>
+'use strict';
+(function () {
+  const NS = 'http://www.w3.org/2000/svg';
+  const $ = id => document.getElementById(id);
+  const els = Object.fromEntries(['fileInput','status','statusText','undoBtn','redoBtn','exportBtn','floors','search','nodeList','floorTitle','counts','selectBtn','addBtn','connectBtn','labelsBtn','map','mapMessage','zoomOut','zoomIn','fitBtn','inspector','notice'].map(id => [id, $(id)]));
+  const colors = { hallway:'#2f7f7b', door:'#c98139', elevator:'#7367a5', stairs:'#bd6857', entrance:'#3b75aa' };
+  let data = null, original = '', floorId = null, selection = null, mode = 'select', connectFrom = null;
+  let past = [], future = [], labels = false, view = null, gesture = null, toastTimer = null;
+  let fileName = 'unity-hall-route-points.json';
+
+  function message(text) { els.notice.textContent = text; els.notice.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { els.notice.hidden = true; }, 4200); }
+  function clone(value) { return JSON.parse(JSON.stringify(value)); }
+  function dirty() { return !!data && JSON.stringify(data) !== original; }
+  function floor() { return data?.floors.find(item => item.id === floorId); }
+  function getNode(id) { return data?.nodes.find(node => node[0] === id); }
+  function details(id) { return data.nodeDetails[id] || {}; }
+  function nodeFloor(id) { return data.nodeDetails[id]?.floor; }
+  function labelFor(id) { return data.nodeDetails[id]?.name || id; }
+  function allEdges() { return Object.entries(data.connections).flatMap(([from, edges]) => edges.map((edge, index) => ({ from, to:edge.to, edge, index }))); }
+  function connectionsFor(id) { return allEdges().filter(item => item.from === id || item.to === id); }
+  function roomFor(id) { return data.rooms.find(room => Array.isArray(room.doors) && room.doors.includes(id)); }
+  function escapeHtml(value) { return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])); }
+  function svg(tag, attributes) { const element = document.createElementNS(NS, tag); for (const [key, value] of Object.entries(attributes || {})) element.setAttribute(key, value); return element; }
+
+  function validateInput(value) {
+    if (!value || !Array.isArray(value.floors) || !value.floors.length || !Array.isArray(value.nodes) || !value.nodeDetails || !value.connections || !Array.isArray(value.rooms) || !Array.isArray(value.entrances)) throw new Error('Expected indoor route JSON with floors, nodes, nodeDetails, connections, rooms, and entrances.');
+    if (value.buildingId !== 'unity-hall') throw new Error('This editor expects Unity Hall route data.');
+    const ids = new Set();
+    for (const node of value.nodes) {
+      if (!Array.isArray(node) || node.length !== 3 || typeof node[0] !== 'string' || !Number.isFinite(node[1]) || !Number.isFinite(node[2]) || ids.has(node[0])) throw new Error('Each node must have a unique ID, latitude, and longitude.');
+      ids.add(node[0]);
+    }
+    for (const [from, edges] of Object.entries(value.connections)) {
+      if (!ids.has(from) || !Array.isArray(edges) || edges.some(edge => !edge || typeof edge !== 'object' || !ids.has(edge.to))) throw new Error('A connection references a missing node or has an invalid format.');
+    }
+    for (const f of value.floors) if (!f.id || !f.plan?.placement?.topLeft || !f.plan?.placement?.topRight || !f.plan?.placement?.bottomLeft || !f.plan.widthPx || !f.plan.heightPx) throw new Error('A floor is missing its plan placement or dimensions.');
+  }
+
+  function pixelToGeo(x, y, plan) {
+    const { topLeft:a, topRight:b, bottomLeft:c } = plan.placement, u = x / plan.widthPx, v = y / plan.heightPx;
+    return { latitude:a.lat + (b.lat-a.lat)*u + (c.lat-a.lat)*v, longitude:a.lng + (b.lng-a.lng)*u + (c.lng-a.lng)*v };
+  }
+  function geoToPixel(lat, lng, plan) {
+    const { topLeft:a, topRight:b, bottomLeft:c } = plan.placement;
+    const dx=b.lat-a.lat, dy=b.lng-a.lng, ex=c.lat-a.lat, ey=c.lng-a.lng, determinant=dx*ey-dy*ex;
+    return { x:((lat-a.lat)*ey-(lng-a.lng)*ex)/determinant*plan.widthPx, y:((lng-a.lng)*dx-(lat-a.lat)*dy)/determinant*plan.heightPx };
+  }
+  function fit() { if (!floor()) return; const p=floor().plan; view={ x:-p.widthPx*.04, y:-p.heightPx*.06, w:p.widthPx*1.08, h:p.heightPx*1.12 }; updateView(); }
+  function updateView() { if (view) els.map.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`); }
+  function pointFromEvent(event) { const point=els.map.createSVGPoint(); point.x=event.clientX; point.y=event.clientY; return point.matrixTransform(els.map.getScreenCTM().inverse()); }
+  function setFloor(id) { if (!data?.floors.some(f => f.id === id)) return; floorId=id; selection=null; gesture=null; fit(); render(); }
+  function checkpoint() { past.push(JSON.stringify(data)); if (past.length > 60) past.shift(); future=[]; }
+  function change(action) { checkpoint(); action(); render(); }
+  function restore(stack, opposite) { if (!stack.length) return; opposite.push(JSON.stringify(data)); data=JSON.parse(stack.pop()); selection=null; connectFrom=null; mode='select'; render(); }
+
+  function load(value, name) {
+    validateInput(value);
+    if (dirty() && !confirm('Discard the current unexported changes and open another file?')) return;
+    data=value; original=JSON.stringify(data); fileName=name || fileName; floorId=data.floors[0].id; selection=null; connectFrom=null; mode='select'; past=[]; future=[]; fit(); render(); message('Route data loaded. Select a node or choose an editing tool.');
+  }
+  async function openFile(file) { if (!file) return; try { load(JSON.parse(await file.text()), file.name); } catch (error) { alert(`Could not open this file: ${error.message}`); } }
+  function download() {
+    try { validateInput(data); } catch (error) { alert(`Cannot export: ${error.message}`); return; }
+    const blob=new Blob([JSON.stringify(data, null, 2)+'\n'], { type:'application/json' });
+    const url=URL.createObjectURL(blob), a=document.createElement('a'); a.href=url; a.download=fileName; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    message('JSON downloaded. Replace the project’s route JSON with the exported file.');
+  }
+
+  function renderFloors() {
+    els.floors.replaceChildren();
+    for (const f of data.floors) {
+      const count=data.nodes.filter(node => nodeFloor(node[0]) === f.id).length, button=document.createElement('button');
+      button.className='floor'+(f.id === floorId ? ' active' : ''); button.innerHTML=`<span>${escapeHtml(f.label)}</span><small>${count}</small>`; button.addEventListener('click', () => setFloor(f.id)); els.floors.appendChild(button);
+    }
+  }
+  function renderNodeList() {
+    const query=els.search.value.toLowerCase().trim(), nodes=data.nodes.filter(node => nodeFloor(node[0]) === floorId && `${node[0]} ${labelFor(node[0])}`.toLowerCase().includes(query));
+    els.nodeList.replaceChildren();
+    if (!nodes.length) { els.nodeList.innerHTML='<div class="empty">No matching nodes.</div>'; return; }
+    for (const node of nodes) {
+      const id=node[0], kind=details(id).kind || 'hallway', button=document.createElement('button');
+      button.className='node-item'+(selection?.type==='node' && selection.id===id ? ' active' : '');
+      button.innerHTML=`<span class="dot ${escapeHtml(kind)}"></span><span title="${escapeHtml(id)}">${escapeHtml(labelFor(id))}</span>`;
+      button.addEventListener('click', () => chooseNode(id)); els.nodeList.appendChild(button);
+    }
+  }
+  function chooseNode(id) {
+    if (mode === 'connect') {
+      if (!connectFrom) { connectFrom=id; selection={type:'node',id}; render(); message('Choose the second node. You can switch floors first.'); return; }
+      if (connectFrom===id) { message('Choose a different node.'); return; }
+      if (allEdges().some(item => item.from===connectFrom && item.to===id || item.from===id && item.to===connectFrom)) { message('Those nodes already have a connection.'); return; }
+      const from=connectFrom, cross=nodeFloor(from)!==nodeFloor(id), type=cross ? (details(from).kind==='stairs' && details(id).kind==='stairs' ? 'stairs' : details(from).kind==='elevator' && details(id).kind==='elevator' ? 'elevator' : 'walk') : 'walk';
+      change(() => { const indices=allEdges().map(item => item.edge.edgeIndex).filter(Number.isFinite); const edge={to:id,kind:type,edgeIndex:Math.max(-1,...indices)+1}; (data.connections[from] ||= []).push(edge); selection={type:'edge',from,to:id}; });
+      connectFrom=null; mode='select'; render(); message(cross ? 'Cross-floor connection added. Review its type and travel time.' : 'Connection added.'); return;
+    }
+    selection={type:'node', id}; render();
+  }
+  function setMode(value) { mode=value; connectFrom=null; if (value==='connect' && selection?.type==='node') connectFrom=selection.id; render(); }
+  function newNode(x,y) {
+    const p=floor().plan, position=pixelToGeo(x,y,p), base=`${floorId}-node-`; let number=1; while (getNode(base+number)) number++;
+    const id=base+number; change(() => { data.nodes.push([id,position.latitude,position.longitude]); data.nodeDetails[id]={floor:floorId,kind:'hallway'}; selection={type:'node',id}; });
+    mode='select'; render(); message('Node added. Edit its ID and type in the inspector.');
+  }
+
+  function renderMap() {
+    const p=floor().plan; els.map.replaceChildren();
+    const background=svg('image',{x:0,y:0,width:p.widthPx,height:p.heightPx,href:`../assets/floor-plans/${p.asset}.webp`});
+    background.addEventListener('error', () => message('Floor-plan image could not be loaded. Keep the editor in the project’s tools folder.'));
+    els.map.appendChild(background);
+    const edgeLayer=svg('g'), nodeLayer=svg('g'); els.map.append(edgeLayer,nodeLayer);
+    const currentNodes=data.nodes.filter(node=>nodeFloor(node[0])===floorId), positions=new Map(currentNodes.map(([id,lat,lng])=>[id,geoToPixel(lat,lng,p)]));
+    let visibleEdges=0;
+    for (const item of allEdges()) {
+      const a=positions.get(item.from), b=positions.get(item.to); if (!a || !b) continue; visibleEdges++;
+      const selected=selection?.type==='edge' && ((selection.from===item.from && selection.to===item.to)||(selection.from===item.to && selection.to===item.from));
+      const attributes={x1:a.x,y1:a.y,x2:b.x,y2:b.y}, line=svg('line',{...attributes,class:'edge'+(selected?' selected':'')});
+      if (item.edge.kind==='door') line.setAttribute('stroke-dasharray','4 3'); edgeLayer.appendChild(line);
+      const hit=svg('line',{...attributes,class:'edge-hit'}); hit.addEventListener('pointerdown', event => { event.stopPropagation(); if (mode==='connect') return; if (mode==='add') { const p=pointFromEvent(event); newNode(p.x,p.y); return; } selection={type:'edge',from:item.from,to:item.to}; render(); }); edgeLayer.appendChild(hit);
+    }
+    for (const node of currentNodes) {
+      const [id]=node, pos=positions.get(id), kind=details(id).kind || 'hallway';
+      const group=svg('g',{}), selected=selection?.type==='node'&&selection.id===id || connectFrom===id;
+      const circle=svg('circle',{cx:pos.x,cy:pos.y,r:5,fill:colors[kind]||colors.hallway,class:'node'+(selected?' selected':'')});
+      const title=svg('title'); title.textContent=`${labelFor(id)} (${id})`; circle.appendChild(title);
+      circle.addEventListener('pointerdown', event => {
+        event.stopPropagation(); if (event.button!==0) return;
+        if (mode==='connect') { chooseNode(id); return; }
+        if (mode==='add') return;
+        selection={type:'node',id}; gesture={type:'node',id,start:pointFromEvent(event),startClient:[event.clientX,event.clientY],before:JSON.stringify(data)}; els.map.setPointerCapture(event.pointerId); renderInspector(); renderNodeList(); renderMap();
+      });
+      group.appendChild(circle);
+      if (labels || selected) { const text=svg('text',{x:pos.x+9,y:pos.y-7,class:'node-label'}); text.textContent=labelFor(id); group.appendChild(text); }
+      nodeLayer.appendChild(group);
+    }
+    els.counts.textContent=`${currentNodes.length} nodes · ${visibleEdges} visible connections`;
+    updateView();
+  }
+  function renderInspector() {
+    const root=els.inspector;
+    if (!selection) { root.innerHTML='<h2>Nothing selected</h2><p class="description">Select a node or connection on the plan to view and edit its details.</p>'; return; }
+    if (selection.type==='node') {
+      const node=getNode(selection.id); if (!node) { selection=null; return renderInspector(); }
+      const id=node[0], info=details(id), linkedRoom=roomFor(id), edges=connectionsFor(id);
+      const options=data.floors.map(f=>`<option value="${escapeHtml(f.id)}"${f.id===info.floor?' selected':''}>${escapeHtml(f.label)}</option>`).join('');
+      const kinds=['hallway','door','elevator','stairs','entrance']; if (info.kind && !kinds.includes(info.kind)) kinds.push(info.kind);
+      root.innerHTML=`<div class="inspector-header"><div><h2>Node details</h2><p class="description">Drag the node on the plan to move it.</p></div><span class="badge">${escapeHtml(info.kind||'node')}</span></div>
+        <form id="nodeForm"><label class="field">Node ID<input id="nodeId" required value="${escapeHtml(id)}"></label>
+        <div class="grid2"><label class="field">Floor<select id="nodeFloor">${options}</select></label><label class="field">Type<select id="nodeKind">${kinds.map(kind=>`<option value="${escapeHtml(kind)}"${kind===(info.kind||'hallway')?' selected':''}>${escapeHtml(kind)}</option>`).join('')}</select></label></div>
+        <label class="field">Display name<input id="nodeName" value="${escapeHtml(info.name||'')}" placeholder="Optional"></label>
+        <div class="grid2"><label class="field">Latitude<input id="nodeLat" type="number" step="any" required value="${node[1]}"></label><label class="field">Longitude<input id="nodeLng" type="number" step="any" required value="${node[2]}"></label></div>
+        <label class="field">Room number<input id="nodeRoom" value="${escapeHtml(linkedRoom?.number||'')}" placeholder="Optional for door nodes"><small>Assigns this door to an existing room, or creates a room on this floor. Clear to unlink it.</small></label>
+        <div class="actions"><button class="primary" type="submit">Save node</button><button class="danger" type="button" id="deleteNode">Delete</button></div></form>
+        <div style="margin-top:22px"><div class="eyebrow">Connections · ${edges.length}</div><div class="links" id="nodeLinks"></div></div>`;
+      $('nodeForm').addEventListener('submit', event => { event.preventDefault(); saveNode(id); }); $('deleteNode').addEventListener('click', () => deleteNode(id));
+      const links=$('nodeLinks'); if (!edges.length) links.innerHTML='<p class="description">No connections yet. Choose Connect nodes to add one.</p>';
+      for (const item of edges) { const other=item.from===id?item.to:item.from, button=document.createElement('button'); button.className='link-row'; button.innerHTML=`<span title="${escapeHtml(other)}">${escapeHtml(labelFor(other))}</span><small>${escapeHtml(item.edge.kind||'walk')} · ${escapeHtml(data.floors.find(f=>f.id===nodeFloor(other))?.label||'?')}</small>`; button.addEventListener('click', () => {selection={type:'edge',from:item.from,to:item.to};render();}); links.appendChild(button); }
+    } else {
+      const edge=allEdges().find(item=>item.from===selection.from&&item.to===selection.to); if (!edge) { selection=null; return renderInspector(); }
+      const {from,to}=edge, type=edge.edge.kind||'walk', kinds=['walk','door','stairs','elevator']; if (!kinds.includes(type)) kinds.push(type);
+      root.innerHTML=`<div class="inspector-header"><div><h2>Connection</h2><p class="description">Connections are traversable in both directions.</p></div><span class="badge">${escapeHtml(type)}</span></div>
+        <p class="description"><strong>${escapeHtml(labelFor(from))}</strong> <span aria-hidden="true">↔</span> <strong>${escapeHtml(labelFor(to))}</strong></p>
+        <p class="description">${escapeHtml(data.floors.find(f=>f.id===nodeFloor(from))?.label||'?')} ↔ ${escapeHtml(data.floors.find(f=>f.id===nodeFloor(to))?.label||'?')}</p>
+        <form id="edgeForm"><label class="field">Connection type<select id="edgeKind">${kinds.map(kind=>`<option value="${escapeHtml(kind)}"${kind===type?' selected':''}>${escapeHtml(kind)}</option>`).join('')}</select></label>
+        <label class="field">Travel time (seconds)<input id="edgeSeconds" type="number" min="0" step="any" value="${escapeHtml(edge.edge.seconds??'')}" placeholder="Optional"><small>Used for stair and elevator travel.</small></label>
+        <div class="actions"><button class="primary" type="submit">Save connection</button><button class="danger" type="button" id="deleteEdge">Delete</button></div></form>`;
+      $('edgeForm').addEventListener('submit', event => {event.preventDefault();saveEdge(from,to);}); $('deleteEdge').addEventListener('click',()=>deleteEdge(from,to));
+    }
+  }
+  function saveNode(oldId) {
+    const id=$('nodeId').value.trim(), f=$('nodeFloor').value, kind=$('nodeKind').value, name=$('nodeName').value.trim(), lat=Number($('nodeLat').value), lng=Number($('nodeLng').value), roomNumber=$('nodeRoom').value.trim();
+    if (!id || (id!==oldId && getNode(id))) { alert('Enter a unique node ID.'); return; }
+    if (!Number.isFinite(lat)||!Number.isFinite(lng)||lat < -90||lat > 90||lng < -180||lng > 180) { alert('Enter valid coordinates.'); return; }
+    if (roomNumber && kind!=='door') { alert('Only door nodes can be assigned to rooms.'); return; }
+    const existingRoom=roomNumber && data.rooms.find(room=>room.floor===f && String(room.number)===roomNumber);
+    const newRoomId=`${f}-room-${roomNumber.toLowerCase().replace(/[^a-z0-9-]/g,'-')}`;
+    if (roomNumber && !existingRoom && data.rooms.some(room=>room.id===newRoomId)) { alert('A room with that ID already exists.'); return; }
+    change(() => {
+      const node=getNode(oldId); node[0]=id; node[1]=lat; node[2]=lng;
+      const info=data.nodeDetails[oldId]||{}; if (id!==oldId) { delete data.nodeDetails[oldId]; if (Object.hasOwn(data.connections,oldId)) {data.connections[id]=data.connections[oldId];delete data.connections[oldId];} }
+      data.nodeDetails[id]={...info,floor:f,kind}; if (name) data.nodeDetails[id].name=name; else delete data.nodeDetails[id].name;
+      for (const edges of Object.values(data.connections)) for (const edge of edges) if (edge.to===oldId) edge.to=id;
+      for (const entrance of data.entrances) if (entrance.node===oldId) entrance.node=id;
+      let targetRoom=existingRoom;
+      if (roomNumber && !targetRoom) {targetRoom={id:newRoomId,number:roomNumber,name:`${data.name} ${roomNumber}`,floor:f,doors:[],labelPosition:{lat,lng}};data.rooms.push(targetRoom);}
+      for (const room of data.rooms) if (Array.isArray(room.doors)) {
+        room.doors=room.doors.map(door=>door===oldId?id:door);
+        if (room!==targetRoom) room.doors=room.doors.filter(door=>door!==id);
+      }
+      if (targetRoom && !targetRoom.doors.includes(id)) targetRoom.doors.push(id);
+      selection={type:'node',id};
+    });
+    if (f!==floorId) { floorId=f; fit(); render(); } message('Node saved.');
+  }
+  function deleteNode(id) {
+    const links=connectionsFor(id).length, rooms=data.rooms.filter(room=>room.doors?.includes(id)).length, entrances=data.entrances.filter(entry=>entry.node===id).length;
+    if (!confirm(`Delete ${id}? This also removes ${links} connection(s), unlinks ${rooms} room(s), and removes ${entrances} entrance record(s).`)) return;
+    change(() => { data.nodes=data.nodes.filter(node=>node[0]!==id); delete data.nodeDetails[id]; delete data.connections[id]; for (const from of Object.keys(data.connections)) data.connections[from]=data.connections[from].filter(edge=>edge.to!==id); for (const room of data.rooms) if (Array.isArray(room.doors)) room.doors=room.doors.filter(door=>door!==id); data.entrances=data.entrances.filter(entry=>entry.node!==id); selection=null; if(connectFrom===id)connectFrom=null; }); message('Node and its connections removed.');
+  }
+  function matchingEdges(from,to) { return allEdges().filter(item=>item.from===from&&item.to===to || item.from===to&&item.to===from); }
+  function saveEdge(from,to) { const kind=$('edgeKind').value, text=$('edgeSeconds').value, seconds=text===''?null:Number(text); if (seconds!==null && (!Number.isFinite(seconds)||seconds<0)) {alert('Travel time must be a nonnegative number.');return;} change(()=>{for(const item of matchingEdges(from,to)){item.edge.kind=kind;if(seconds===null)delete item.edge.seconds;else item.edge.seconds=seconds;}}); message('Connection saved; other metadata was preserved.'); }
+  function deleteEdge(from,to) { if (!confirm('Delete this connection?')) return; change(()=>{for(const [id,edges] of Object.entries(data.connections))data.connections[id]=edges.filter(edge=>!(id===from&&edge.to===to || id===to&&edge.to===from));selection=null;});message('Connection removed.'); }
+
+  function render() {
+    const loaded=!!data;
+    for (const el of [els.exportBtn,els.search,els.selectBtn,els.addBtn,els.connectBtn,els.labelsBtn,els.zoomOut,els.zoomIn,els.fitBtn]) el.disabled=!loaded;
+    els.undoBtn.disabled=!past.length; els.redoBtn.disabled=!future.length;
+    els.status.classList.toggle('dirty',dirty()); els.statusText.textContent=!loaded?'No file loaded':dirty()?'Unsaved changes':'Loaded';
+    if (!loaded) return;
+    els.floorTitle.textContent=floor().label; els.selectBtn.classList.toggle('active',mode==='select'); els.addBtn.classList.toggle('active',mode==='add'); els.connectBtn.classList.toggle('active',mode==='connect'); els.labelsBtn.textContent=`Labels: ${labels?'on':'off'}`; els.map.classList.toggle('adding',mode==='add');
+    els.mapMessage.textContent=mode==='add'?'Click the floor plan to add a node.':mode==='connect'?(connectFrom?`Connecting from ${connectFrom}. Select the other node, or switch floors first.`:'Select the first node to connect.'):'Select and drag a node to move it. Drag the background to pan; scroll to zoom.';
+    renderFloors();renderNodeList();renderMap();renderInspector();
+  }
+
+  els.fileInput.addEventListener('change',event=>{void openFile(event.target.files[0]);event.target.value='';});
+  els.search.addEventListener('input',renderNodeList); els.exportBtn.addEventListener('click',download);
+  els.undoBtn.addEventListener('click',()=>restore(past,future));els.redoBtn.addEventListener('click',()=>restore(future,past));
+  els.selectBtn.addEventListener('click',()=>setMode('select'));els.addBtn.addEventListener('click',()=>setMode('add'));els.connectBtn.addEventListener('click',()=>setMode('connect'));
+  els.labelsBtn.addEventListener('click',()=>{labels=!labels;render();});els.fitBtn.addEventListener('click',fit);
+  function zoom(factor, x, y) { if(!view)return; const nx=view.w*factor,ny=view.h*factor; if(nx<floor().plan.widthPx*.04||nx>floor().plan.widthPx*8)return; view.x=x-(x-view.x)*factor;view.y=y-(y-view.y)*factor;view.w=nx;view.h=ny;updateView(); }
+  els.zoomIn.addEventListener('click',()=>zoom(.75,view.x+view.w/2,view.y+view.h/2));els.zoomOut.addEventListener('click',()=>zoom(1.33,view.x+view.w/2,view.y+view.h/2));
+  els.map.addEventListener('wheel',event=>{if(!data)return;event.preventDefault();const p=pointFromEvent(event);zoom(event.deltaY<0?.85:1.18,p.x,p.y);},{passive:false});
+  els.map.addEventListener('pointerdown',event=>{if(!data||event.button!==0)return;const p=pointFromEvent(event);if(mode==='add'){newNode(p.x,p.y);return;} gesture={type:'pan',start:p,view:{...view}};els.map.setPointerCapture(event.pointerId);els.map.classList.add('dragging');});
+  els.map.addEventListener('pointermove',event=>{if(!gesture)return;const p=pointFromEvent(event);if(gesture.type==='pan'){view.x+=gesture.start.x-p.x;view.y+=gesture.start.y-p.y;updateView();}else if(gesture.type==='node'){const node=getNode(gesture.id),geo=pixelToGeo(p.x,p.y,floor().plan);node[1]=geo.latitude;node[2]=geo.longitude;renderMap();}});
+  function finishGesture(event) { if(!gesture)return;const g=gesture;gesture=null;els.map.classList.remove('dragging');if(els.map.hasPointerCapture(event.pointerId))els.map.releasePointerCapture(event.pointerId);if(g.type==='node'){const moved=Math.hypot(event.clientX-g.startClient[0],event.clientY-g.startClient[1])>3;if(moved){past.push(g.before);if(past.length>60)past.shift();future=[];}else data=JSON.parse(g.before);render();} }
+  els.map.addEventListener('pointerup',finishGesture);els.map.addEventListener('pointercancel',event=>{if(gesture?.type==='node')data=JSON.parse(gesture.before);gesture=null;els.map.classList.remove('dragging');render();});
+  window.addEventListener('beforeunload',event=>{if(dirty()){event.preventDefault();event.returnValue='';}});
+  window.addEventListener('keydown',event=>{if(!data||!(event.ctrlKey||event.metaKey)||event.key.toLowerCase()!=='z')return;if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName))return;event.preventDefault();event.shiftKey?restore(future,past):restore(past,future);});
+  // Browsers block fetch from file://; the file picker above works there.
+  if (location.protocol==='http:'||location.protocol==='https:') fetch('../src/data/unity-hall-route-points.json').then(response=>{if(!response.ok)throw new Error('not found');return response.json();}).then(value=>{if(!data)load(value,'unity-hall-route-points.json');}).catch(()=>{});
+})();
+</script>
+</body>
+</html>

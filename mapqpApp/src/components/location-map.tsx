@@ -2,12 +2,19 @@ import { createPositionInterpolator } from "../utils/position-interpolation";
 import { useSettings } from "../context/settings-context";
 import { useFocusEffect } from "expo-router";
 import { Asset } from "expo-asset";
+import { File } from "expo-file-system";
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import { useAppTheme } from "../hooks/use-app-theme";
 import { navigationPresentation } from "../theme/navigation-theme";
 import { COLOR_VISION_PALETTES } from "../theme/color-vision-palettes";
 import type { VoiceMapCommand } from "../utils/voice-map-command";
-import { AppState, ScrollView, StyleSheet, View } from "react-native";
+import { AppState, Platform, ScrollView, StyleSheet, View } from "react-native";
+import type { RoutePlan } from "../utils/map-logic";
+import {
+  getIndoorFloorPlanAssetModule,
+  getIndoorFloorRouteGeometry,
+} from "../utils/indoor-routing";
+import { Barometer } from "expo-sensors";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import WebView, { type WebViewMessageEvent } from "react-native-webview";
 import MapControls, { MAP_CONTROLS_HEIGHT, MAP_CONTROLS_WIDTH, MAP_ZOOM_CONTROLS_WIDTH, type CameraAction, type CameraState } from "./map-controls";
@@ -28,7 +35,7 @@ type LocationMapProps = {
   positionHeading?: number | null;
   positionTimestamp?: number;
   heading?: number | null;
-  route?: any;
+  route?: RoutePlan | null;
   directionsExpanded?: boolean;
   accessibilityMode?: boolean;
   recenterSignal?: number;
@@ -88,6 +95,7 @@ export default function LocationMap({
   } | null>(null);
   const [isHeadingFocused, setIsHeadingFocused] = useState(false);
   const [camera, setCamera] = useState<CameraState>({ ready: false, zoom: 16, minZoom: 0, maxZoom: 19 });
+  const indoorNavigationActiveRef = useRef(false);
   const cameraReady = useRef(camera.ready);
   const voiceSequence = useRef(0);
   const pendingVoice = useRef<{ id: number; resolve: (message: string) => void; timer: ReturnType<typeof setTimeout> } | null>(null);
@@ -140,6 +148,7 @@ export default function LocationMap({
     webViewRef.current?.injectJavaScript(`window.cameraCommand && window.cameraCommand(${JSON.stringify(action)}); true;`);
   };
   const [mapUri, setMapUri] = useState<string>("");
+  const [indoorPlanUris, setIndoorPlanUris] = useState<Record<string, string>>({});
   // Appearance changes must never change the WebView source or its identity.
   const mapSource = useMemo(() => ({ uri: mapUri }), [mapUri]);
   const theme = useAppTheme();
@@ -183,6 +192,14 @@ export default function LocationMap({
 
   const currentMarkerLat = userLatitude ?? latitude;
   const currentMarkerLng = userLongitude ?? longitude;
+  const currentPositionRef = useRef({
+    latitude: currentMarkerLat,
+    longitude: currentMarkerLng,
+  });
+  currentPositionRef.current = {
+    latitude: currentMarkerLat,
+    longitude: currentMarkerLng,
+  };
   const motionScript = `
     if (window.updateMotionSample) window.updateMotionSample(${JSON.stringify({
       latitude: currentMarkerLat, longitude: currentMarkerLng,
@@ -215,6 +232,180 @@ export default function LocationMap({
   }, []);
 
   const hasRoute = !!route;
+  useEffect(() => {
+    indoorNavigationActiveRef.current = false;
+  }, [route?.indoor?.buildingId, route?.indoor?.roomId, route?.indoor?.entryNodeId]);
+
+  useEffect(() => {
+    const indoor = route?.indoor;
+    if (!indoor) return;
+
+    const pressureFloors = (indoor.pressureProfile?.floors ?? []).filter((floor) =>
+      Number.isFinite(floor.relativePressureHpa) &&
+      indoor.floors.some((candidate) => candidate.id === floor.floorId)
+    );
+    const entryPressureOffset = pressureFloors.find(
+      (floor) => floor.floorId === indoor.entryFloorId
+    )?.relativePressureHpa;
+    if (entryPressureOffset === undefined) {
+      console.warn(
+        `${indoor.buildingName} has no calibrated pressure profile for the entrance floor; automatic floor changes are unavailable.`,
+      );
+      return;
+    }
+
+    let active = true;
+    let baselinePressure: number | null = null;
+    let currentFloorId = indoor.entryFloorId;
+    let candidateFloorId: string | null = null;
+    let candidateSamples = 0;
+    let subscription: ReturnType<typeof Barometer.addListener> | null = null;
+    const samples: number[] = [];
+
+    const median = (values: number[]) => {
+      const sorted = [...values].sort((a, b) => a - b);
+      return sorted[Math.floor(sorted.length / 2)];
+    };
+    const setFloorPlan = (floorId: string) => {
+      currentFloorId = floorId;
+      candidateFloorId = null;
+      candidateSamples = 0;
+      try {
+        const floorGeometry = getIndoorFloorRouteGeometry(
+          indoor.buildingId,
+          indoor.roomId,
+          floorId,
+          currentPositionRef.current,
+          indoor.avoidStairs,
+        );
+        webViewRef.current?.injectJavaScript(
+          `if (window.setIndoorFloor) window.setIndoorFloor(${JSON.stringify(floorId)}, ${JSON.stringify(floorGeometry)}); true;`,
+        );
+      } catch (routeError) {
+        console.warn(`Unable to reroute ${indoor.buildingName} from the detected floor:`, routeError);
+        webViewRef.current?.injectJavaScript(
+          `if (window.setIndoorFloor) window.setIndoorFloor(${JSON.stringify(floorId)}); true;`,
+        );
+      }
+    };
+
+    Barometer.isAvailableAsync().then((available) => {
+      if (!active) return;
+      if (!available) {
+        console.warn(`Barometer unavailable; ${indoor.buildingName} will stay on the entrance floor.`);
+        return;
+      }
+
+      Barometer.setUpdateInterval(1000);
+      subscription = Barometer.addListener(({ pressure }) => {
+        if (!Number.isFinite(pressure)) return;
+        samples.push(pressure);
+        if (samples.length > 5) samples.shift();
+        if (!indoorNavigationActiveRef.current) return;
+
+        const measuredPressure = median(samples);
+        if (baselinePressure === null) {
+          baselinePressure = measuredPressure;
+          return;
+        }
+
+        const referencePressure = baselinePressure;
+        // The profile stores pressure-drop magnitudes above Floor 1.
+        const expectedPressures = pressureFloors.map((floor) => ({
+          floorId: floor.floorId,
+          pressure: referencePressure - (floor.relativePressureHpa - entryPressureOffset),
+        }));
+        const closestFloor = expectedPressures.reduce((closest, candidate) =>
+          Math.abs(measuredPressure - candidate.pressure) <
+            Math.abs(measuredPressure - closest.pressure)
+            ? candidate
+            : closest
+        );
+        const currentPressure = expectedPressures.find(
+          (floor) => floor.floorId === currentFloorId
+        )?.pressure;
+        if (closestFloor.floorId === currentFloorId || currentPressure === undefined) {
+          candidateFloorId = null;
+          candidateSamples = 0;
+          return;
+        }
+
+        const closestError = Math.abs(measuredPressure - closestFloor.pressure);
+        const currentError = Math.abs(measuredPressure - currentPressure);
+        if (closestError > 0.3 || currentError - closestError < 0.12) {
+          candidateFloorId = null;
+          candidateSamples = 0;
+          return;
+        }
+
+        if (candidateFloorId === closestFloor.floorId) {
+          candidateSamples++;
+        } else {
+          candidateFloorId = closestFloor.floorId;
+          candidateSamples = 1;
+        }
+        if (candidateSamples >= 3) setFloorPlan(closestFloor.floorId);
+      });
+    }).catch((sensorError) => {
+      if (active) console.error(`Failed to start the ${indoor.buildingName} barometer:`, sensorError);
+    });
+
+    return () => {
+      active = false;
+      subscription?.remove();
+    };
+  }, [
+    route?.indoor?.buildingId,
+    route?.indoor?.roomId,
+    route?.indoor?.entryNodeId,
+    route?.indoor?.entryFloorId,
+    route?.indoor?.avoidStairs,
+  ]);
+
+  useEffect(() => {
+    const indoor = route?.indoor;
+    if (!indoor) {
+      setIndoorPlanUris({});
+      return;
+    }
+
+    let active = true;
+    setIndoorPlanUris({});
+    indoor.floors.forEach(async (floor) => {
+      try {
+        const moduleId = getIndoorFloorPlanAssetModule(floor.plan.asset);
+        if (moduleId === undefined) throw new Error(`The ${indoor.buildingName} ${floor.id} floor plan asset is missing.`);
+        let asset = Asset.fromModule(moduleId);
+        if (Platform.OS === "android" && asset.localUri && !asset.localUri.includes(":")) {
+          asset = new Asset({ name: asset.name, type: asset.type, uri: asset.localUri });
+        }
+        if (!asset.downloaded) await asset.downloadAsync();
+        const uri = Platform.OS === "web" ? asset.uri : asset.localUri;
+        if (!uri) throw new Error(`The ${indoor.buildingName} ${floor.id} floor plan could not be loaded.`);
+        const imageUri = Platform.OS === "web" ? uri :
+          `data:image/${asset.type === "jpg" ? "jpeg" : asset.type};base64,${await new File(uri).base64()}`;
+        if (active) setIndoorPlanUris((previous) => ({ ...previous, [floor.id]: imageUri }));
+      } catch (assetError) {
+        if (active) console.error(`Failed to load ${indoor.buildingName} ${floor.id} floor plan:`, assetError);
+      }
+    });
+
+    return () => { active = false; };
+  }, [route?.indoor?.buildingId, route?.indoor?.floors]);
+
+  const indoorNavigationScript = `
+    if (window.setIndoorNavigation) {
+      window.setIndoorNavigation(
+        ${JSON.stringify(route?.indoor ?? null)},
+        ${JSON.stringify(indoorPlanUris)}
+      );
+    }
+    true;
+  `;
+  useEffect(() => {
+    if (camera.ready) webViewRef.current?.injectJavaScript(indoorNavigationScript);
+  }, [indoorNavigationScript, camera.ready]);
+
   // Geometry and navigation IDs change on reroutes; the chosen destination does not.
   const routePreviewKey = route ? (route.previewKey ?? "active-route") : null;
   const summaryClearance = hasRoute ? controlsTop : 0;
@@ -451,6 +642,12 @@ export default function LocationMap({
             onToggleMute?.();
           } else if (data === "OPEN_SETTINGS") {
             onOpenSettings?.();
+          } else if (data === "INDOOR_ROUTE_ACTIVE") {
+            indoorNavigationActiveRef.current = true;
+          } else if (data === "INDOOR_ROUTE_INACTIVE") {
+            indoorNavigationActiveRef.current = false;
+          } else if (data === "INDOOR_PLAN_IMAGE_ERROR") {
+            console.error("The map could not display the indoor floor plan image.");
           }
         }}
       />

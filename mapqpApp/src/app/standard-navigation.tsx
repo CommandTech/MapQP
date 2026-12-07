@@ -44,6 +44,7 @@ import {
   useMapNavigation,
 } from "../utils/map-logic";
 import { initRoutingGraph } from "../utils/routing";
+import { addIndoorRoomDestinations } from "../utils/indoor-routing";
 
 import defaultRoutePoints from "../data/route-points.json";
 import defaultBuildings from "../data/wpi-buildings.json";
@@ -103,7 +104,7 @@ export default function Home() {
           buildingData = defaultBuildings;
           initRoutingGraph(routeData, buildingData);
         }
-        setBuildings(parseBuildingData(buildingData));
+        setBuildings(addIndoorRoomDestinations(parseBuildingData(buildingData)));
         setIsMapDataLoaded(true);
       } catch (err) {
         setDataError(err instanceof Error ? err.message : "Error loading map data");
