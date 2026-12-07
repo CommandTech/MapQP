@@ -428,7 +428,6 @@
     ["node_79uynsf", 42.274562, -71.805433],
     ["node_klxrimn", 42.274642, -71.80551],
     ["node_w8rimys", 42.274665, -71.805668],
-    ["node_wa84csq", 42.275047, -71.805439],
     ["node_wybk4pz", 42.275111, -71.805364],
     ["node_i4pz3lm", 42.275351, -71.806004],
     ["node_btv4crv", 42.275145, -71.805995],
@@ -5594,14 +5593,6 @@
       {
         "to": "Kaven Hall-entrance-0",
         "accessible": false,
-        "indoor": false,
-        "roadCrossing": false
-      }
-    ],
-    "node_wa84csq": [
-      {
-        "to": "node_wybk4pz",
-        "accessible": true,
         "indoor": false,
         "roadCrossing": false
       }
