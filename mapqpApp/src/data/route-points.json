@@ -48,7 +48,6 @@
     ["kaven-stairs-bottom", 42.274605, -71.805945],
     ["kaven-boynton-street", 42.274652, -71.805416],
     ["kaven-boynton-street-salisbury-street", 42.275094, -71.805326],
-    ["kaven-side-entrance", 42.274944, -71.805731],
     ["fuller-side-stairs", 42.274724, -71.8066],
     ["skull-institute", 42.272628, -71.805837],
     ["institute-road-coombs", 42.272513, -71.806893],
@@ -429,8 +428,6 @@
     ["node_79uynsf", 42.274562, -71.805433],
     ["node_klxrimn", 42.274642, -71.80551],
     ["node_w8rimys", 42.274665, -71.805668],
-    ["node_8m417w2", 42.274714, -71.805525],
-    ["node_8eyjaky", 42.274746, -71.805489],
     ["node_wa84csq", 42.275047, -71.805439],
     ["node_wybk4pz", 42.275111, -71.805364],
     ["node_i4pz3lm", 42.275351, -71.806004],
@@ -1719,20 +1716,6 @@
         "accessible": false,
         "indoor": false,
         "roadCrossing": true
-      }
-    ],
-    "kaven-side-entrance": [
-      {
-        "to": "node_wa84csq",
-        "accessible": false,
-        "indoor": false,
-        "roadCrossing": false
-      },
-      {
-        "to": "kaven-hall-entrance-1",
-        "accessible": true,
-        "indoor": false,
-        "roadCrossing": false
       }
     ],
     "fuller-side-stairs": [
@@ -5609,30 +5592,8 @@
     ],
     "node_w8rimys": [
       {
-        "to": "node_8m417w2",
-        "accessible": true,
-        "indoor": false,
-        "roadCrossing": false
-      },
-      {
         "to": "Kaven Hall-entrance-0",
         "accessible": false,
-        "indoor": false,
-        "roadCrossing": false
-      }
-    ],
-    "node_8m417w2": [
-      {
-        "to": "node_8eyjaky",
-        "accessible": true,
-        "indoor": false,
-        "roadCrossing": false
-      }
-    ],
-    "node_8eyjaky": [
-      {
-        "to": "node_wa84csq",
-        "accessible": true,
         "indoor": false,
         "roadCrossing": false
       }
@@ -5641,12 +5602,6 @@
       {
         "to": "node_wybk4pz",
         "accessible": true,
-        "indoor": false,
-        "roadCrossing": false
-      },
-      {
-        "to": "kaven-side-entrance",
-        "accessible": false,
         "indoor": false,
         "roadCrossing": false
       }
@@ -9485,12 +9440,6 @@
       }
     ],
     "kaven-hall-entrance-1": [
-      {
-        "to": "kaven-side-entrance",
-        "accessible": true,
-        "indoor": false,
-        "roadCrossing": false
-      },
       {
         "to": "kaven-hall-entrance-2",
         "accessible": true,
