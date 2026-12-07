@@ -8,7 +8,7 @@ import { useAppTheme } from "../hooks/use-app-theme";
 import { navigationPresentation } from "../theme/navigation-theme";
 import { COLOR_VISION_PALETTES } from "../theme/color-vision-palettes";
 import type { VoiceMapCommand } from "../utils/voice-map-command";
-import { AppState, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { AppState, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import type { RoutePlan } from "../utils/map-logic";
 import {
   getIndoorFloorPlanAssetModule,
@@ -73,7 +73,8 @@ export default function LocationMap({
   controlsTop = 132,
   controlsBottom = 160,
 }: LocationMapProps) {
-  const { batterySaverEnabled, deviceAccessibility, customAccessibilityPreferences } = useSettings();
+  const { batterySaverEnabled, deviceAccessibility, customAccessibilityPreferences, fontSize } = useSettings();
+  const { fontScale } = useWindowDimensions();
   const [focused, setFocused] = useState(false);
   const [foreground, setForeground] = useState(AppState.currentState === "active");
   useFocusEffect(useCallback(() => {
@@ -97,6 +98,7 @@ export default function LocationMap({
   } | null>(null);
   const [isHeadingFocused, setIsHeadingFocused] = useState(false);
   const [camera, setCamera] = useState<CameraState>({ ready: false, zoom: 16, minZoom: 0, maxZoom: 19 });
+  const [visibleIndoorFloor, setVisibleIndoorFloor] = useState<{ floorId: string; routeKey: string } | null>(null);
   const indoorNavigationActiveRef = useRef(false);
   const indoorFloorRef = useRef<string | undefined>(undefined);
   const indoorPreferencesRef = useRef({
@@ -186,6 +188,9 @@ export default function LocationMap({
     }
     if (window.setVisualAccessibility) {
       window.setVisualAccessibility(${boldTextEnabled}, ${increasedContrast}, ${reduceTransparencyEnabled});
+    }
+    if (window.setFloorLabelFontScale) {
+      window.setFloorLabelFontScale(${fontSize * fontScale});
     }
     true;
   `;
@@ -444,6 +449,10 @@ export default function LocationMap({
   const panelBottom = Math.max(controlsBottom, insets.bottom + 12);
   const upperBoundary = Math.max(insets.top + 12, hasRoute ? Math.max(150, controlsTop) : 132,
     layoutCurrent ? controlLayout.leftBottom + 8 : 0);
+  const indoorRouteKey = route?.indoor
+    ? `${route.indoor.buildingId}|${route.indoor.roomId}|${route.indoor.entryNodeId}` : null;
+  const shownFloor = visibleIndoorFloor?.routeKey === indoorRouteKey
+    ? route?.indoor?.floors.find((floor) => floor.id === visibleIndoorFloor.floorId) : undefined;
   const availableControlsHeight = mapHeight > 0
     ? Math.max(0, mapHeight - upperBoundary - panelBottom) : MAP_CONTROLS_HEIGHT;
   const controlsHeight = Math.min(MAP_CONTROLS_HEIGHT, availableControlsHeight);
@@ -617,12 +626,14 @@ export default function LocationMap({
         allowFileAccessFromFileURLs={true}
         onLoadStart={() => {
           cameraReady.current = false;
+          setVisibleIndoorFloor(null);
           finishVoice("Map reloaded. Try again.");
           cancelPreview();
           setCamera((previous) => ({ ...previous, ready: false }));
         }}
         onError={() => {
           cameraReady.current = false;
+          setVisibleIndoorFloor(null);
           finishVoice("Map is unavailable. Try again.");
           cancelPreview();
           setCamera((previous) => ({ ...previous, ready: false }));
@@ -633,6 +644,13 @@ export default function LocationMap({
           if (data.startsWith("{")) {
             try {
               const state = JSON.parse(data);
+              if (state.type === "INDOOR_FLOOR_VISIBLE") {
+                if (typeof state.floorId === "string" && typeof state.routeKey === "string") {
+                  setVisibleIndoorFloor({ floorId: state.floorId, routeKey: state.routeKey });
+                } else if (state.floorId === null) {
+                  setVisibleIndoorFloor(null);
+                }
+              }
               if (state.type === "VOICE_CAMERA_RESULT" && state.id === pendingVoice.current?.id && typeof state.message === "string") {
                 finishVoice(state.message);
               }
@@ -673,6 +691,10 @@ export default function LocationMap({
           }
         }}
       />
+      {shownFloor && (
+        <View pointerEvents="none" accessible accessibilityLabel={`Map showing ${shownFloor.label}`}
+          accessibilityLiveRegion="polite" style={styles.floorAnnouncement} />
+      )}
       <View pointerEvents="box-none" style={[styles.controls,
         { left: insets.left + 12, bottom: panelBottom, width: accessibilityMode ? MAP_CONTROLS_WIDTH : MAP_ZOOM_CONTROLS_WIDTH, height: controlsHeight }]}>
         <ScrollView style={styles.controlsViewport} contentContainerStyle={styles.controlsContent}
@@ -692,4 +714,5 @@ const styles = StyleSheet.create({
   controlsViewport: { flex: 1 },
   controlsContent: { alignItems: "flex-start" },
   controls: { position: "absolute", maxWidth: "94%" },
+  floorAnnouncement: { position: "absolute", width: 1, height: 1 },
 });

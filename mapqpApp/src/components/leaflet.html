@@ -108,6 +108,28 @@
       box-sizing: border-box;
     }
 
+    .indoor-floor-label {
+      display: inline-block;
+      transform: translate(-50%, -50%);
+      white-space: nowrap;
+      padding: 7px 12px;
+      border: 1px solid #75878a;
+      border-radius: 12px;
+      background: #fff;
+      color: #1d5962;
+      font-size: var(--floor-indicator-font-size, 16px);
+      font-weight: 700;
+      line-height: 1.25;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, .2);
+      pointer-events: none;
+    }
+    .map-ui-dark .indoor-floor-label {
+      background: var(--map-ui-surface);
+      border-color: var(--map-ui-outline);
+      color: var(--map-ui-text);
+    }
+    .increase-contrast .indoor-floor-label { border-width: 2px; }
+
     /* Only style application-owned controls/overlays, never the tile imagery. */
     .bold-text .leaflet-control-attribution { font-weight: 700; }
     .increase-contrast .settings-control,
@@ -191,7 +213,6 @@
     var indoorPlanUris = {};
     var indoorOverlay = null;
     var indoorRouteLines = [];
-    var indoorPreviewLines = [];
     var indoorRouteOutlines = [];
     var indoorTraversedLines = [];
     var indoorRouteKey = null;
@@ -199,6 +220,7 @@
     var indoorOverlayActivated = false;
     var indoorInitialFitPending = false;
     var indoorZoomActive = false;
+    var floorLabelFontScale = 1;
     var OUTDOOR_MIN_ZOOM = 0;
     var OUTDOOR_MAX_ZOOM = 19;
     var INDOOR_MIN_ZOOM = 18;
@@ -229,6 +251,12 @@
       document.documentElement.classList.toggle('bold-text', !!bold);
       document.documentElement.classList.toggle('increase-contrast', !!contrast);
       document.documentElement.classList.toggle('reduce-transparency', !!opaque);
+    };
+
+    window.setFloorLabelFontScale = function(scale) {
+      floorLabelFontScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+      document.documentElement.style.setProperty('--floor-indicator-font-size', (16 * floorLabelFontScale) + 'px');
+      if (indoorOverlay) indoorOverlay._positionFloorLabel();
     };
 
     window.setReduceMotion = function(enabled) {
@@ -452,9 +480,24 @@
       });
     }
 
+    var lastReportedIndoorFloor = null;
+    function reportVisibleIndoorFloor(floorId) {
+      if (!window.ReactNativeWebView) return;
+      var visibleKey = floorId ? indoorRouteKey + '|' + floorId : null;
+      if (visibleKey === lastReportedIndoorFloor) return;
+      lastReportedIndoorFloor = visibleKey;
+      window.ReactNativeWebView.postMessage(JSON.stringify({
+        type: 'INDOOR_FLOOR_VISIBLE',
+        floorId: floorId,
+        routeKey: floorId ? indoorRouteKey : null
+      }));
+    }
+
     var GeoreferencedFloorPlan = L.Layer.extend({
-      initialize: function(imageUri, placement, widthPx, heightPx) {
+      initialize: function(imageUri, placement, widthPx, heightPx, floorId, floorLabel) {
         this._imageUri = imageUri;
+        this._floorId = floorId;
+        this._floorLabel = floorLabel;
         this._topLeft = L.latLng(placement.topLeft.lat, placement.topLeft.lng);
         this._topRight = L.latLng(placement.topRight.lat, placement.topRight.lng);
         this._bottomLeft = L.latLng(placement.bottomLeft.lat, placement.bottomLeft.lng);
@@ -465,13 +508,22 @@
         this._map = mapInstance;
         this._image = L.DomUtil.create('img', 'leaflet-image-layer', mapInstance.getPanes().overlayPane);
         var layer = this;
+        this._image.onload = function() {
+          // A previous image can finish loading after the floor or route changed.
+          if (indoorOverlay === layer && !layer._failed) {
+            layer._showFloorLabel();
+            reportVisibleIndoorFloor(layer._floorId);
+          }
+        };
         this._image.onerror = function() {
           layer._failed = true;
           if (indoorOverlay === layer) {
+            layer._removeFloorLabel();
             setIndoorZoomMode(false);
             setIndoorBaseMapTint(false);
             setOutdoorRouteVisible(true);
             removeIndoorRouteLines();
+            reportVisibleIndoorFloor(null);
           }
           console.error('Unable to display indoor floor plan image.');
           if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage('INDOOR_PLAN_IMAGE_ERROR');
@@ -485,15 +537,54 @@
         this._image.style.pointerEvents = 'none';
         this._image.style.transformOrigin = '0 0';
         mapInstance.on('zoomend moveend viewreset rotate', this._reset, this);
+        mapInstance.on('zoomend', this._positionFloorLabel, this);
         mapInstance.on('zoomanim', this._animateZoom, this);
         this._reset();
       },
       onRemove: function(mapInstance) {
         mapInstance.off('zoomend moveend viewreset rotate', this._reset, this);
+        mapInstance.off('zoomend', this._positionFloorLabel, this);
         mapInstance.off('zoomanim', this._animateZoom, this);
+        this._removeFloorLabel();
         L.DomUtil.remove(this._image);
         this._image = null;
         this._map = null;
+      },
+      _showFloorLabel: function() {
+        if (this._labelMarker || !this._map) return;
+        this._labelMarker = L.marker(this._topLeft, {
+          keyboard: false, interactive: false, autoPanOnFocus: false, rotateWithView: false,
+          icon: L.divIcon({ className: 'indoor-floor-label-marker', iconSize: [0, 0], iconAnchor: [0, 0],
+            html: '<span class="indoor-floor-label"></span>' })
+        }).addTo(this._map);
+        var element = this._labelMarker.getElement();
+        element.setAttribute('aria-hidden', 'true');
+        element.querySelector('.indoor-floor-label').textContent = this._floorLabel || this._floorId;
+        this._positionFloorLabel();
+      },
+      _removeFloorLabel: function() {
+        if (this._labelMarker && this._map) this._map.removeLayer(this._labelMarker);
+        this._labelMarker = null;
+      },
+      _positionFloorLabel: function() {
+        if (!this._labelMarker || !this._map) return;
+        // Use the actual geographic south edge: the plan image can be rotated.
+        var tl = this._topLeft, tr = this._topRight, bl = this._bottomLeft;
+        var br = L.latLng(bl.lat + tr.lat - tl.lat, bl.lng + tr.lng - tl.lng);
+        var edges = [[tl, tr], [tr, br], [br, bl], [bl, tl]];
+        var south = edges.reduce(function(best, edge) {
+          return edge[0].lat + edge[1].lat < best[0].lat + best[1].lat ? edge : best;
+        });
+        var midpoint = L.latLng((south[0].lat + south[1].lat) / 2, (south[0].lng + south[1].lng) / 2);
+        var center = L.latLng((tl.lat + br.lat) / 2, (tl.lng + br.lng) / 2);
+        var edgePoint = this._map.latLngToLayerPoint(midpoint);
+        var centerPoint = this._map.latLngToLayerPoint(center);
+        var dx = edgePoint.x - centerPoint.x, dy = edgePoint.y - centerPoint.y;
+        var distance = Math.sqrt(dx * dx + dy * dy) || 1;
+        var padding = 20 + 10 * floorLabelFontScale;
+        this._labelMarker.setLatLng(this._map.layerPointToLatLng(L.point(
+          edgePoint.x + dx / distance * padding, edgePoint.y + dy / distance * padding
+        )));
       },
       _reset: function() {
         this._updateTransform(null);
@@ -524,6 +615,7 @@
     function removeIndoorOverlay() {
       if (indoorOverlay && map) map.removeLayer(indoorOverlay);
       indoorOverlay = null;
+      reportVisibleIndoorFloor(null);
     }
 
     function setIndoorZoomMode(active) {
@@ -546,10 +638,6 @@
     }
 
     function removeIndoorRouteLines() {
-      indoorPreviewLines.forEach(function(line) {
-        if (map) map.removeLayer(line);
-      });
-      indoorPreviewLines = [];
       indoorRouteLines.forEach(function(line) {
         if (map) map.removeLayer(line);
       });
@@ -586,41 +674,6 @@
       // A GPS fix well away from the floor's path should not mark any indoor
       // segment complete just because it is the closest projected segment.
       if (closestDistanceSq > Math.pow(5 / 111320, 2)) closestSegmentIndex = -1;
-
-      // Show the stair continuation from this floor segment only. A later
-      // segment may be reached through an elevator or another floor first.
-      var previewSegmentIndex = closestSegmentIndex < 0 ? 0 : closestSegmentIndex;
-      var preview = (floorGeometry.stairPreviews || []).find(function(item) {
-        return item.segmentIndex === previewSegmentIndex;
-      });
-      if (preview && preview.segment && preview.segment.length > 1) {
-        indoorPreviewLines.push(L.polyline(preview.segment, {
-          smoothFactor: 0,
-          color: '#808080',
-          weight: 6,
-          opacity: 0.6,
-          interactive: false
-        }).addTo(map));
-        // Consecutive stair landings can be nearly coincident, leaving a
-        // zero-length line. A small neutral dot keeps that transition visible.
-        if (preview.segment.length === 2) {
-          var first = preview.segment[0];
-          var last = preview.segment[1];
-          var north = (last[0] - first[0]) * 111320;
-          var east = (last[1] - first[1]) * 111320 * Math.cos(first[0] * Math.PI / 180);
-          if (north * north + east * east < 1) {
-            indoorPreviewLines.push(L.circleMarker(last, {
-              radius: 7,
-              color: '#808080',
-              weight: 1,
-              opacity: 0.6,
-              fillColor: '#808080',
-              fillOpacity: 0.6,
-              interactive: false
-            }).addTo(map));
-          }
-        }
-      }
 
       function addRemainingRoute(geometry) {
         if (geometry.length < 2) return;
@@ -712,7 +765,9 @@
         imageUri,
         placement,
         floor.plan.widthPx,
-        floor.plan.heightPx
+        floor.plan.heightPx,
+        floorId,
+        floor.label
       ).addTo(map);
       setIndoorZoomMode(true);
       setIndoorBaseMapTint(true);

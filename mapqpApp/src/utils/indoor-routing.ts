@@ -99,7 +99,6 @@ export type IndoorFloorChange = {
 type IndoorFloorGeometry = {
   floorId: string;
   segments: [number, number][][];
-  stairPreviews: { floorId: string; segmentIndex: number; segment: [number, number][] }[];
 };
 
 export type IndoorRouteDescriptor = {
@@ -255,10 +254,8 @@ function getFloorGeometry(
   path: string[],
   fallbackFloor: string,
   positions: Map<string, Pick<RoutePoint, "latitude" | "longitude">>,
-  previous: Map<string, { nodeId: string; connection: IndoorConnection }>,
 ) {
   const floorGeometry = new Map<string, IndoorFloorGeometry>();
-  const segmentIndexByPathIndex: number[] = [];
   let segmentFloorId: string | null = null;
   let segment: [number, number][] | null = null;
   for (const nodeId of path) {
@@ -266,34 +263,14 @@ function getFloorGeometry(
     if (floorId !== segmentFloorId) {
       segmentFloorId = floorId;
       segment = [];
-      const floor = floorGeometry.get(floorId) ?? { floorId, segments: [], stairPreviews: [] };
+      const floor = floorGeometry.get(floorId) ?? { floorId, segments: [] };
       floor.segments.push(segment);
       floorGeometry.set(floorId, floor);
     }
-    segmentIndexByPathIndex.push(floorGeometry.get(floorId)!.segments.length - 1);
     const point = positions.get(nodeId)!;
     segment!.push([point.latitude, point.longitude]);
   }
 
-  // Show only the immediately following floor for each stair transition. Use
-  // the selected route's edge, since elevators can connect the same floors.
-  for (let index = 1; index < path.length; index++) {
-    const fromFloor = data.nodeDetails[path[index - 1]]?.floor ?? fallbackFloor;
-    const toFloor = data.nodeDetails[path[index]]?.floor ?? fallbackFloor;
-    if (fromFloor === toFloor || previous.get(path[index])?.connection.kind !== "stairs") continue;
-    const from = positions.get(path[index - 1])!;
-    const preview: [number, number][] = [[from.latitude, from.longitude]];
-    for (let next = index; next < path.length; next++) {
-      if ((data.nodeDetails[path[next]]?.floor ?? fallbackFloor) !== toFloor) break;
-      const point = positions.get(path[next])!;
-      preview.push([point.latitude, point.longitude]);
-    }
-    floorGeometry.get(fromFloor)!.stairPreviews.push({
-      floorId: toFloor,
-      segmentIndex: segmentIndexByPathIndex[index - 1],
-      segment: preview,
-    });
-  }
   return Array.from(floorGeometry.values());
 }
 
@@ -447,7 +424,7 @@ export function getIndoorRoomRoute(
     graph.positions.get(nodeId)!.latitude,
     graph.positions.get(nodeId)!.longitude,
   ] as [number, number]);
-  const floorGeometry = getFloorGeometry(data, path, room.floor, graph.positions, previous);
+  const floorGeometry = getFloorGeometry(data, path, room.floor, graph.positions);
   let distance = 0;
   let duration = 0;
   const floorChanges: IndoorFloorChange[] = [];
@@ -603,8 +580,8 @@ export function getIndoorFloorRouteGeometry(
       distanceMeters(graph.positions.get(b)!, currentPosition))[0];
   if (!startNodeId) throw new Error(`No indoor route nodes were found on ${floorId}.`);
 
-  const { path, previous } = findIndoorPath(data, room, startNodeId, graph, preferElevator);
-  const floorGeometry = getFloorGeometry(data, path, room.floor, graph.positions, previous);
+  const { path } = findIndoorPath(data, room, startNodeId, graph, preferElevator);
+  const floorGeometry = getFloorGeometry(data, path, room.floor, graph.positions);
   const currentFloorSegment = floorGeometry.find((floor) => floor.floorId === floorId)?.segments[0];
   if (currentFloorSegment) currentFloorSegment.unshift([
     currentPosition.latitude,

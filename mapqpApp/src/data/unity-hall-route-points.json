@@ -1,9 +1,7 @@
 {
   "schemaVersion": 1,
   "buildingId": "unity-hall",
-  "revision": "phase-3-preliminary-5",
   "name": "Unity Hall",
-  "outdoorBuildingName": "Unity Hall",
   "floors": [
     {
       "id": "floor-1",
@@ -129,2116 +127,1205 @@
   "rooms": [
     {
       "id": "floor-1-room-150",
-      "number": "150",
       "name": "Unity Hall 150",
       "floor": "floor-1",
       "doors": [
         "floor-1-door-150"
-      ],
-      "labelPosition": {
-        "lat": 42.27362814378002,
-        "lng": -71.80595943982037
-      }
+      ]
     },
     {
       "id": "floor-1-room-151",
-      "number": "151",
       "name": "Unity Hall 151",
       "floor": "floor-1",
       "doors": [
         "floor-1-door-151"
-      ],
-      "labelPosition": {
-        "lat": 42.273657747893004,
-        "lng": -71.80610503970007
-      }
+      ]
     },
     {
       "id": "floor-1-room-148",
-      "number": "148",
       "name": "Room 148",
       "floor": "floor-1",
       "doors": [
         "floor-1-door-148"
-      ],
-      "labelPosition": {
-        "lat": 42.27362840863951,
-        "lng": -71.80619658105746
-      }
+      ]
     },
     {
       "id": "floor-1-room-146",
-      "number": "146",
       "name": "Room 146",
       "floor": "floor-1",
       "doors": [
         "floor-1-door-146"
-      ],
-      "labelPosition": {
-        "lat": 42.27367353689027,
-        "lng": -71.80618676314715
-      }
+      ]
     },
     {
       "id": "floor-1-room-147",
-      "number": "147",
       "name": "Room 147",
       "floor": "floor-1",
       "doors": [
         "floor-1-door-147"
-      ],
-      "labelPosition": {
-        "lat": 42.27361931531369,
-        "lng": -71.80626929567667
-      }
+      ]
     },
     {
       "id": "floor-1-room-145",
-      "number": "145",
       "name": "Room 145",
       "floor": "floor-1",
       "doors": [
         "floor-1-door-145"
-      ],
-      "labelPosition": {
-        "lat": 42.27363595551154,
-        "lng": -71.80631646095692
-      }
+      ]
     },
     {
       "id": "floor-1-room-144",
-      "number": "144",
       "name": "Room 144",
       "floor": "floor-1",
       "doors": [
         "floor-1-door-144"
-      ],
-      "labelPosition": {
-        "lat": 42.27371275708266,
-        "lng": -71.80635357859316
-      }
+      ]
     },
     {
       "id": "floor-1-room-132",
-      "number": "132",
       "name": "Room 132",
       "floor": "floor-1",
       "doors": [
         "floor-1-door-132"
-      ],
-      "labelPosition": {
-        "lat": 42.27371651795997,
-        "lng": -71.80621387047752
-      }
+      ]
     },
     {
       "id": "floor-1-room-100",
-      "number": "100",
       "name": "Unity Hall 100",
       "floor": "floor-1",
       "doors": [
         "floor-1-door-100"
-      ],
-      "labelPosition": {
-        "lat": 42.273788052725266,
-        "lng": -71.80587941769673
-      }
+      ]
     },
     {
       "id": "floor-1-room-111",
-      "number": "111",
       "name": "Men's Bathroom 111",
       "floor": "floor-1",
       "doors": [
         "floor-1-door-111"
-      ],
-      "labelPosition": {
-        "lat": 42.27378123033418,
-        "lng": -71.80612290291387
-      }
+      ]
     },
     {
       "id": "floor-1-room-112",
-      "number": "112",
       "name": "Women's Bathroom 112",
       "floor": "floor-1",
       "doors": [
         "floor-1-door-112"
-      ],
-      "labelPosition": {
-        "lat": 42.2738199075658,
-        "lng": -71.80611579166349
-      }
+      ]
     },
     {
       "id": "floor-1-room-115",
-      "number": "115",
       "name": "Accessible Bathroom 115",
       "floor": "floor-1",
       "doors": [
         "floor-1-door-115"
-      ],
-      "labelPosition": {
-        "lat": 42.273823687395016,
-        "lng": -71.80619222167203
-      }
+      ]
     },
     {
       "id": "floor-1-room-116",
-      "number": "116",
       "name": "Accessible Bathroom 116",
       "floor": "floor-1",
       "doors": [
         "floor-1-door-116"
-      ],
-      "labelPosition": {
-        "lat": 42.273801695341355,
-        "lng": -71.80619526066664
-      }
+      ]
     },
     {
       "id": "floor-1-room-117",
-      "number": "117",
       "name": "Accessible Bathroom 117",
       "floor": "floor-1",
       "doors": [
         "floor-1-door-117"
-      ],
-      "labelPosition": {
-        "lat": 42.27377746740171,
-        "lng": -71.80620155836066
-      }
+      ]
     },
     {
       "id": "floor-1-room-141",
-      "number": "141",
       "name": "Unity Hall 141",
       "floor": "floor-1",
       "doors": [
         "floor-1-door-141"
-      ],
-      "labelPosition": {
-        "lat": 42.27383253024753,
-        "lng": -71.80630973449766
-      },
-      "planLabel": "141-143"
+      ]
     },
     {
       "id": "floor-1-room-142",
-      "number": "142",
       "name": "Room 142",
       "floor": "floor-1",
-      "doors": [],
-      "unmappedReason": "The drawing uses a single 141-143 label. The location of a separate room or doorway is unresolved."
+      "doors": []
     },
     {
       "id": "floor-1-room-143",
-      "number": "143",
       "name": "Room 143",
       "floor": "floor-1",
-      "doors": [],
-      "unmappedReason": "The drawing uses a single 141-143 label. The location of a separate room or doorway is unresolved."
+      "doors": []
     },
     {
       "id": "floor-2-room-200",
-      "number": "200",
       "name": "Unity Hall 200",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-200"
-      ],
-      "labelPosition": {
-        "lat": 42.27378711882094,
-        "lng": -71.80588517322828
-      }
+      ]
     },
     {
       "id": "floor-2-room-250",
-      "number": "250",
       "name": "Unity Hall 250",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-250"
-      ],
-      "labelPosition": {
-        "lat": 42.273612282058345,
-        "lng": -71.80592053253555
-      }
+      ]
     },
     {
       "id": "floor-2-room-240",
-      "number": "240",
       "name": "Unity Hall 240",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-240",
         "floor-2-door-240-opening-1"
-      ],
-      "labelPosition": {
-        "lat": 42.27365696041157,
-        "lng": -71.80579843323986
-      }
+      ]
     },
     {
       "id": "floor-2-room-241",
-      "number": "241",
       "name": "Unity Hall 241",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-241"
-      ],
-      "labelPosition": {
-        "lat": 42.273672576337255,
-        "lng": -71.80594415364455
-      }
+      ]
     },
     {
       "id": "floor-2-room-220",
-      "number": "220",
       "name": "Unity Hall 220",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-220"
-      ],
-      "labelPosition": {
-        "lat": 42.27383219312193,
-        "lng": -71.8063016253872
-      }
+      ]
     },
     {
       "id": "floor-2-room-211",
-      "number": "211",
       "name": "Men's Bathroom 211",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-211"
-      ],
-      "labelPosition": {
-        "lat": 42.273779638096364,
-        "lng": -71.80612264467656
-      }
+      ]
     },
     {
       "id": "floor-2-room-212",
-      "number": "212",
       "name": "Women's Bathroom 212",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-212"
-      ],
-      "labelPosition": {
-        "lat": 42.273819941677026,
-        "lng": -71.80611589812163
-      }
+      ]
     },
     {
       "id": "floor-2-room-217",
-      "number": "217",
       "name": "Accessible Bathroom 217",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-217"
-      ],
-      "labelPosition": {
-        "lat": 42.27377725518019,
-        "lng": -71.80619967267357
-      }
+      ]
     },
     {
       "id": "floor-2-room-216",
-      "number": "216",
       "name": "Accessible Bathroom 216",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-216"
-      ],
-      "labelPosition": {
-        "lat": 42.27380157495011,
-        "lng": -71.80619405194119
-      }
+      ]
     },
     {
       "id": "floor-2-room-215",
-      "number": "215",
       "name": "Accessible Bathroom 215",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-215"
-      ],
-      "labelPosition": {
-        "lat": 42.27382139655983,
-        "lng": -71.80619004318251
-      }
+      ]
     },
     {
       "id": "floor-2-room-235",
-      "number": "235",
       "name": "Unity Hall 235",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-235"
-      ],
-      "labelPosition": {
-        "lat": 42.27375927135048,
-        "lng": -71.80637044705036
-      }
+      ]
     },
     {
       "id": "floor-2-room-235a",
-      "number": "235A",
       "name": "Room 235A",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-235a"
-      ],
-      "labelPosition": {
-        "lat": 42.27371212880343,
-        "lng": -71.80639051510853
-      }
+      ]
     },
     {
       "id": "floor-2-room-246",
-      "number": "246",
       "name": "Unity Hall 246",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-246"
-      ],
-      "labelPosition": {
-        "lat": 42.273709221647934,
-        "lng": -71.80633141116624
-      }
+      ]
     },
     {
       "id": "floor-2-room-247",
-      "number": "247",
       "name": "Unity Hall 247",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-247"
-      ],
-      "labelPosition": {
-        "lat": 42.27372232964048,
-        "lng": -71.8062480005649
-      }
+      ]
     },
     {
       "id": "floor-2-room-248",
-      "number": "248",
       "name": "Unity Hall 248",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-248"
-      ],
-      "labelPosition": {
-        "lat": 42.27369656118876,
-        "lng": -71.80625461653888
-      }
+      ]
     },
     {
       "id": "floor-2-room-249",
-      "number": "249",
       "name": "Unity Hall 249",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-249"
-      ],
-      "labelPosition": {
-        "lat": 42.273670640622214,
-        "lng": -71.80625985876176
-      }
+      ]
     },
     {
       "id": "floor-2-room-232",
-      "number": "232",
       "name": "Room 232",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-232"
-      ],
-      "labelPosition": {
-        "lat": 42.273717510276896,
-        "lng": -71.80621386236491
-      }
+      ]
     },
     {
       "id": "floor-2-room-271",
-      "number": "271",
       "name": "Unity Hall 271",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-271"
-      ],
-      "labelPosition": {
-        "lat": 42.27366421426099,
-        "lng": -71.8061502017498
-      }
+      ]
     },
     {
       "id": "floor-2-room-272",
-      "number": "272",
       "name": "Unity Hall 272",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-272"
-      ],
-      "labelPosition": {
-        "lat": 42.27366753304087,
-        "lng": -71.80618955923335
-      }
+      ]
     },
     {
       "id": "floor-2-room-273",
-      "number": "273",
       "name": "Unity Hall 273",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-273"
-      ],
-      "labelPosition": {
-        "lat": 42.2736691508112,
-        "lng": -71.80622294041434
-      }
+      ]
     },
     {
       "id": "floor-2-room-276",
-      "number": "276",
       "name": "Unity Hall 276",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-276"
-      ],
-      "labelPosition": {
-        "lat": 42.27367903109342,
-        "lng": -71.80634032598947
-      }
+      ]
     },
     {
       "id": "floor-2-room-277",
-      "number": "277",
       "name": "Unity Hall 277",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-277"
-      ],
-      "labelPosition": {
-        "lat": 42.27368336636611,
-        "lng": -71.80637947789566
-      }
+      ]
     },
     {
       "id": "floor-2-room-278",
-      "number": "278",
       "name": "Unity Hall 278",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-278"
-      ],
-      "labelPosition": {
-        "lat": 42.27368859017227,
-        "lng": -71.8064219613909
-      }
+      ]
     },
     {
       "id": "floor-2-room-281",
-      "number": "281",
       "name": "Unity Hall 281",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-281"
-      ],
-      "labelPosition": {
-        "lat": 42.27360307616871,
-        "lng": -71.80614711676378
-      }
+      ]
     },
     {
       "id": "floor-2-room-282",
-      "number": "282",
       "name": "Unity Hall 282",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-282"
-      ],
-      "labelPosition": {
-        "lat": 42.27360748749881,
-        "lng": -71.80618695554551
-      }
+      ]
     },
     {
       "id": "floor-2-room-283",
-      "number": "283",
       "name": "Unity Hall 283",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-283"
-      ],
-      "labelPosition": {
-        "lat": 42.27361205094374,
-        "lng": -71.80622816807835
-      }
+      ]
     },
     {
       "id": "floor-2-room-284",
-      "number": "284",
       "name": "Unity Hall 284",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-284"
-      ],
-      "labelPosition": {
-        "lat": 42.2736167665035,
-        "lng": -71.80627075436227
-      }
+      ]
     },
     {
       "id": "floor-2-room-285",
-      "number": "285",
       "name": "Unity Hall 285",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-285"
-      ],
-      "labelPosition": {
-        "lat": 42.273620669587196,
-        "lng": -71.80631069593268
-      }
+      ]
     },
     {
       "id": "floor-2-room-286",
-      "number": "286",
       "name": "Unity Hall 286",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-286"
-      ],
-      "labelPosition": {
-        "lat": 42.27362574127853,
-        "lng": -71.80635180567683
-      }
+      ]
     },
     {
       "id": "floor-2-room-287",
-      "number": "287",
       "name": "Unity Hall 287",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-287"
-      ],
-      "labelPosition": {
-        "lat": 42.273630076551214,
-        "lng": -71.80639095758302
-      }
+      ]
     },
     {
       "id": "floor-2-room-288",
-      "number": "288",
       "name": "Unity Hall 288",
       "floor": "floor-2",
       "doors": [
         "floor-2-door-288"
-      ],
-      "labelPosition": {
-        "lat": 42.2736344118239,
-        "lng": -71.8064301094892
-      }
+      ]
     },
     {
       "id": "floor-3-room-300",
-      "number": "300",
       "name": "Unity Hall 300",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-300"
-      ],
-      "labelPosition": {
-        "lat": 42.27378985179472,
-        "lng": -71.8058828323776
-      }
+      ]
     },
     {
       "id": "floor-3-room-320",
-      "number": "320",
       "name": "Unity Hall 320",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-320"
-      ],
-      "labelPosition": {
-        "lat": 42.27380905379077,
-        "lng": -71.80634824876813
-      }
+      ]
     },
     {
       "id": "floor-3-room-340",
-      "number": "340",
       "name": "Unity Hall 340",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-340",
         "floor-3-door-340-opening-1"
-      ],
-      "labelPosition": {
-        "lat": 42.273660718700405,
-        "lng": -71.80580562356032
-      }
+      ]
     },
     {
       "id": "floor-3-room-341",
-      "number": "341",
       "name": "Unity Hall 341",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-341"
-      ],
-      "labelPosition": {
-        "lat": 42.273674510162316,
-        "lng": -71.80593983389335
-      }
+      ]
     },
     {
       "id": "floor-3-room-343",
-      "number": "343",
       "name": "Unity Hall 343",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-343"
-      ],
-      "labelPosition": {
-        "lat": 42.273692260732616,
-        "lng": -71.80603460582843
-      }
+      ]
     },
     {
       "id": "floor-3-room-344",
-      "number": "344",
       "name": "Unity Hall 344",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-344"
-      ],
-      "labelPosition": {
-        "lat": 42.273650868270835,
-        "lng": -71.80604577039173
-      }
+      ]
     },
     {
       "id": "floor-3-room-347",
-      "number": "347",
       "name": "Unity Hall 347",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-347"
-      ],
-      "labelPosition": {
-        "lat": 42.2737235815996,
-        "lng": -71.80624747447723
-      }
+      ]
     },
     {
       "id": "floor-3-room-348",
-      "number": "348",
       "name": "Unity Hall 348",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-348"
-      ],
-      "labelPosition": {
-        "lat": 42.273699022171954,
-        "lng": -71.80625102635385
-      }
+      ]
     },
     {
       "id": "floor-3-room-349",
-      "number": "349",
       "name": "Unity Hall 349",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-349"
-      ],
-      "labelPosition": {
-        "lat": 42.27367128301416,
-        "lng": -71.80625873267489
-      }
+      ]
     },
     {
       "id": "floor-3-room-351",
-      "number": "351",
       "name": "Unity Hall 351",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-351"
-      ],
-      "labelPosition": {
-        "lat": 42.273628171772216,
-        "lng": -71.80587331302455
-      }
+      ]
     },
     {
       "id": "floor-3-room-352",
-      "number": "352",
       "name": "Unity Hall 352",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-352"
-      ],
-      "labelPosition": {
-        "lat": 42.27363227257182,
-        "lng": -71.80591042212114
-      }
+      ]
     },
     {
       "id": "floor-3-room-353",
-      "number": "353",
       "name": "Unity Hall 353",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-353"
-      ],
-      "labelPosition": {
-        "lat": 42.273634468196114,
-        "lng": -71.80594440308326
-      }
+      ]
     },
     {
       "id": "floor-3-room-354",
-      "number": "354",
       "name": "Unity Hall 354",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-354"
-      ],
-      "labelPosition": {
-        "lat": 42.27363811335132,
-        "lng": -71.8059773889469
-      }
+      ]
     },
     {
       "id": "floor-3-room-355",
-      "number": "355",
       "name": "Unity Hall 355",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-355"
-      ],
-      "labelPosition": {
-        "lat": 42.27364107503991,
-        "lng": -71.80600418996112
-      }
+      ]
     },
     {
       "id": "floor-3-room-360",
-      "number": "360",
       "name": "Unity Hall 360",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-360"
-      ],
-      "labelPosition": {
-        "lat": 42.27356684602017,
-        "lng": -71.80583581084369
-      }
+      ]
     },
     {
       "id": "floor-3-room-361",
-      "number": "361",
       "name": "Unity Hall 361",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-361"
-      ],
-      "labelPosition": {
-        "lat": 42.27357107560665,
-        "lng": -71.80586938128184
-      }
+      ]
     },
     {
       "id": "floor-3-room-362",
-      "number": "362",
       "name": "Unity Hall 362",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-362"
-      ],
-      "labelPosition": {
-        "lat": 42.27357472076184,
-        "lng": -71.80590236714548
-      }
+      ]
     },
     {
       "id": "floor-3-room-363",
-      "number": "363",
       "name": "Unity Hall 363",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-363"
-      ],
-      "labelPosition": {
-        "lat": 42.273578973442916,
-        "lng": -71.80594085065306
-      }
+      ]
     },
     {
       "id": "floor-3-room-364",
-      "number": "364",
       "name": "Unity Hall 364",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-364"
-      ],
-      "labelPosition": {
-        "lat": 42.27358254265738,
-        "lng": -71.80597314931121
-      }
+      ]
     },
     {
       "id": "floor-3-room-365",
-      "number": "365",
       "name": "Unity Hall 365",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-365"
-      ],
-      "labelPosition": {
-        "lat": 42.273586795338446,
-        "lng": -71.8060116328188
-      }
+      ]
     },
     {
       "id": "floor-3-room-366",
-      "number": "366",
       "name": "Unity Hall 366",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-366"
-      ],
-      "labelPosition": {
-        "lat": 42.27359236210657,
-        "lng": -71.80606671188919
-      }
+      ]
     },
     {
       "id": "floor-3-room-371",
-      "number": "371",
       "name": "Unity Hall 371",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-371"
-      ],
-      "labelPosition": {
-        "lat": 42.27366606973144,
-        "lng": -71.80615510748459
-      }
+      ]
     },
     {
       "id": "floor-3-room-372",
-      "number": "372",
       "name": "Unity Hall 372",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-372"
-      ],
-      "labelPosition": {
-        "lat": 42.27366958609976,
-        "lng": -71.80619163200669
-      }
+      ]
     },
     {
       "id": "floor-3-room-373",
-      "number": "373",
       "name": "Unity Hall 373",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-373"
-      ],
-      "labelPosition": {
-        "lat": 42.27366901144913,
-        "lng": -71.80622406450728
-      }
+      ]
     },
     {
       "id": "floor-3-room-376",
-      "number": "376",
       "name": "Unity Hall 376",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-376"
-      ],
-      "labelPosition": {
-        "lat": 42.273678414786126,
-        "lng": -71.80633738199401
-      }
+      ]
     },
     {
       "id": "floor-3-room-377",
-      "number": "377",
       "name": "Unity Hall 377",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-377"
-      ],
-      "labelPosition": {
-        "lat": 42.27368297123012,
-        "lng": -71.80637861432356
-      }
+      ]
     },
     {
       "id": "floor-3-room-378",
-      "number": "378",
       "name": "Unity Hall 378",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-378"
-      ],
-      "labelPosition": {
-        "lat": 42.27368803616467,
-        "lng": -71.80641974402212
-      }
+      ]
     },
     {
       "id": "floor-3-room-381",
-      "number": "381",
       "name": "Unity Hall 381",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-381"
-      ],
-      "labelPosition": {
-        "lat": 42.27360145189998,
-        "lng": -71.80614426347886
-      }
+      ]
     },
     {
       "id": "floor-3-room-382",
-      "number": "382",
       "name": "Unity Hall 382",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-382"
-      ],
-      "labelPosition": {
-        "lat": 42.27360669181058,
-        "lng": -71.80619168065785
-      }
+      ]
     },
     {
       "id": "floor-3-room-383",
-      "number": "383",
       "name": "Unity Hall 383",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-383"
-      ],
-      "labelPosition": {
-        "lat": 42.27361013223817,
-        "lng": -71.80622751797445
-      }
+      ]
     },
     {
       "id": "floor-3-room-384",
-      "number": "384",
       "name": "Unity Hall 384",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-384"
-      ],
-      "labelPosition": {
-        "lat": 42.273614384919235,
-        "lng": -71.80626600148203
-      }
+      ]
     },
     {
       "id": "floor-3-room-385",
-      "number": "385",
       "name": "Unity Hall 385",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-385"
-      ],
-      "labelPosition": {
-        "lat": 42.273618918268646,
-        "lng": -71.80630232074215
-      }
+      ]
     },
     {
       "id": "floor-3-room-386",
-      "number": "386",
       "name": "Unity Hall 386",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-386"
-      ],
-      "labelPosition": {
-        "lat": 42.273623725629434,
-        "lng": -71.80635052775762
-      }
+      ]
     },
     {
       "id": "floor-3-room-387",
-      "number": "387",
       "name": "Unity Hall 387",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-387"
-      ],
-      "labelPosition": {
-        "lat": 42.27362767454756,
-        "lng": -71.80638626244324
-      }
+      ]
     },
     {
       "id": "floor-3-room-388",
-      "number": "388",
       "name": "Unity Hall 388",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-388"
-      ],
-      "labelPosition": {
-        "lat": 42.273632230991566,
-        "lng": -71.80642749477279
-      }
+      ]
     },
     {
       "id": "floor-3-room-311",
-      "number": "311",
       "name": "Men's Bathroom 311",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-311"
-      ],
-      "labelPosition": {
-        "lat": 42.273781625872104,
-        "lng": -71.80612827159096
-      }
+      ]
     },
     {
       "id": "floor-3-room-312",
-      "number": "312",
       "name": "Women's Bathroom 312",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-312"
-      ],
-      "labelPosition": {
-        "lat": 42.2738209843717,
-        "lng": -71.80611751755163
-      }
+      ]
     },
     {
       "id": "floor-3-room-315",
-      "number": "315",
       "name": "Accessible Bathroom 315",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-315"
-      ],
-      "labelPosition": {
-        "lat": 42.273824381733796,
-        "lng": -71.80619059780727
-      }
+      ]
     },
     {
       "id": "floor-3-room-316",
-      "number": "316",
       "name": "Accessible Bathroom 316",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-316"
-      ],
-      "labelPosition": {
-        "lat": 42.27379997418762,
-        "lng": -71.80619552409489
-      }
+      ]
     },
     {
       "id": "floor-3-room-317",
-      "number": "317",
       "name": "Accessible Bathroom 317",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-317"
-      ],
-      "labelPosition": {
-        "lat": 42.27377803315344,
-        "lng": -71.80619925002205
-      }
+      ]
     },
     {
       "id": "floor-3-room-332",
-      "number": "332",
       "name": "Room 332",
       "floor": "floor-3",
       "doors": [
         "floor-3-door-332"
-      ],
-      "labelPosition": {
-        "lat": 42.273715003420406,
-        "lng": -71.8062168893345
-      }
+      ]
     },
     {
       "id": "floor-4-room-400",
-      "number": "400",
       "name": "Unity Hall 400",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-400"
-      ],
-      "labelPosition": {
-        "lat": 42.27378917473843,
-        "lng": -71.8058707502509
-      }
+      ]
     },
     {
       "id": "floor-4-room-405",
-      "number": "405",
       "name": "Unity Hall 405",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-405"
-      ],
-      "labelPosition": {
-        "lat": 42.273800885998305,
-        "lng": -71.80602734600303
-      }
+      ]
     },
     {
       "id": "floor-4-room-420",
-      "number": "420",
       "name": "Unity Hall 420",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-420"
-      ],
-      "labelPosition": {
-        "lat": 42.27382997750875,
-        "lng": -71.80632162940898
-      }
+      ]
     },
     {
       "id": "floor-4-room-435",
-      "number": "435",
       "name": "Unity Hall 435",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-435"
-      ],
-      "labelPosition": {
-        "lat": 42.273680172191796,
-        "lng": -71.80635260044816
-      }
+      ]
     },
     {
       "id": "floor-4-room-440",
-      "number": "440",
       "name": "Unity Hall 440",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-440",
         "floor-4-door-440-opening-1"
-      ],
-      "labelPosition": {
-        "lat": 42.27366415241995,
-        "lng": -71.80580998359471
-      }
+      ]
     },
     {
       "id": "floor-4-room-441",
-      "number": "441",
       "name": "Unity Hall 441",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-441"
-      ],
-      "labelPosition": {
-        "lat": 42.27366895109427,
-        "lng": -71.80591045076535
-      }
+      ]
     },
     {
       "id": "floor-4-room-442",
-      "number": "442",
       "name": "Unity Hall 442",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-442"
-      ],
-      "labelPosition": {
-        "lat": 42.27367535661615,
-        "lng": -71.80597609127676
-      }
+      ]
     },
     {
       "id": "floor-4-room-443",
-      "number": "443",
       "name": "Unity Hall 443",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-443"
-      ],
-      "labelPosition": {
-        "lat": 42.27369979574674,
-        "lng": -71.80602976434663
-      }
+      ]
     },
     {
       "id": "floor-4-room-444",
-      "number": "444",
       "name": "Unity Hall 444",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-444"
-      ],
-      "labelPosition": {
-        "lat": 42.27366810703825,
-        "lng": -71.80603714017349
-      }
+      ]
     },
     {
       "id": "floor-4-room-451",
-      "number": "451",
       "name": "Unity Hall 451",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-451"
-      ],
-      "labelPosition": {
-        "lat": 42.27362897366196,
-        "lng": -71.80587033792231
-      }
+      ]
     },
     {
       "id": "floor-4-room-452",
-      "number": "452",
       "name": "Unity Hall 452",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-452"
-      ],
-      "labelPosition": {
-        "lat": 42.27363171218749,
-        "lng": -71.80590952467318
-      }
+      ]
     },
     {
       "id": "floor-4-room-453",
-      "number": "453",
       "name": "Unity Hall 453",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-453"
-      ],
-      "labelPosition": {
-        "lat": 42.2736336410346,
-        "lng": -71.80593423439706
-      }
+      ]
     },
     {
       "id": "floor-4-room-454",
-      "number": "454",
       "name": "Unity Hall 454",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-454"
-      ],
-      "labelPosition": {
-        "lat": 42.27363711045754,
-        "lng": -71.8059659557574
-      }
+      ]
     },
     {
       "id": "floor-4-room-455",
-      "number": "455",
       "name": "Unity Hall 455",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-455"
-      ],
-      "labelPosition": {
-        "lat": 42.273640132213,
-        "lng": -71.80599358403897
-      }
+      ]
     },
     {
       "id": "floor-4-room-456",
-      "number": "456",
       "name": "Unity Hall 456",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-456"
-      ],
-      "labelPosition": {
-        "lat": 42.2736461494636,
-        "lng": -71.80604152646296
-      }
+      ]
     },
     {
       "id": "floor-4-room-460",
-      "number": "460",
       "name": "Unity Hall 460",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-460"
-      ],
-      "labelPosition": {
-        "lat": 42.27356650533098,
-        "lng": -71.80583680915947
-      }
+      ]
     },
     {
       "id": "floor-4-room-461",
-      "number": "461",
       "name": "Unity Hall 461",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-461"
-      ],
-      "labelPosition": {
-        "lat": 42.27357019858766,
-        "lng": -71.80587057705918
-      }
+      ]
     },
     {
       "id": "floor-4-room-462",
-      "number": "462",
       "name": "Unity Hall 462",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-462"
-      ],
-      "labelPosition": {
-        "lat": 42.2735736680106,
-        "lng": -71.80590229841951
-      }
+      ]
     },
     {
       "id": "floor-4-room-463",
-      "number": "463",
       "name": "Unity Hall 463",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-463"
-      ],
-      "labelPosition": {
-        "lat": 42.273577585101016,
-        "lng": -71.8059381128586
-      }
+      ]
     },
     {
       "id": "floor-4-room-464",
-      "number": "464",
       "name": "Unity Hall 464",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-464"
-      ],
-      "labelPosition": {
-        "lat": 42.273581278357696,
-        "lng": -71.8059718807583
-      }
+      ]
     },
     {
       "id": "floor-4-room-465",
-      "number": "465",
       "name": "Unity Hall 465",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-465"
-      ],
-      "labelPosition": {
-        "lat": 42.27358485969751,
-        "lng": -71.80600462538834
-      }
+      ]
     },
     {
       "id": "floor-4-room-466",
-      "number": "466",
       "name": "Unity Hall 466",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-466"
-      ],
-      "labelPosition": {
-        "lat": 42.27359123895904,
-        "lng": -71.80606295176057
-      }
+      ]
     },
     {
       "id": "floor-4-room-471",
-      "number": "471",
       "name": "Unity Hall 471",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-471"
-      ],
-      "labelPosition": {
-        "lat": 42.27366717732569,
-        "lng": -71.80617012045111
-      }
+      ]
     },
     {
       "id": "floor-4-room-472",
-      "number": "472",
       "name": "Unity Hall 472",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-472"
-      ],
-      "labelPosition": {
-        "lat": 42.27367061361277,
-        "lng": -71.80622276095929
-      }
+      ]
     },
     {
       "id": "floor-4-room-481",
-      "number": "481",
       "name": "Unity Hall 481",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-481"
-      ],
-      "labelPosition": {
-        "lat": 42.27360052805918,
-        "lng": -71.80614788314469
-      }
+      ]
     },
     {
       "id": "floor-4-room-482",
-      "number": "482",
       "name": "Unity Hall 482",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-482"
-      ],
-      "labelPosition": {
-        "lat": 42.27360511665081,
-        "lng": -71.8061898372019
-      }
+      ]
     },
     {
       "id": "floor-4-room-483",
-      "number": "483",
       "name": "Unity Hall 483",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-483"
-      ],
-      "labelPosition": {
-        "lat": 42.27360992907618,
-        "lng": -71.80623383779849
-      }
+      ]
     },
     {
       "id": "floor-4-room-484",
-      "number": "484",
       "name": "Unity Hall 484",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-484"
-      ],
-      "labelPosition": {
-        "lat": 42.273614741501554,
-        "lng": -71.80627783839508
-      }
+      ]
     },
     {
       "id": "floor-4-room-432",
-      "number": "432",
       "name": "Room 432",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-432"
-      ],
-      "labelPosition": {
-        "lat": 42.27371259303944,
-        "lng": -71.8062175119435
-      }
+      ]
     },
     {
       "id": "floor-4-room-411",
-      "number": "411",
       "name": "Men's Bathroom 411",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-411"
-      ],
-      "labelPosition": {
-        "lat": 42.273779803132044,
-        "lng": -71.80612461831109
-      }
+      ]
     },
     {
       "id": "floor-4-room-412",
-      "number": "412",
       "name": "Women's Bathroom 412",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-412"
-      ],
-      "labelPosition": {
-        "lat": 42.273819820575746,
-        "lng": -71.80611557871926
-      }
+      ]
     },
     {
       "id": "floor-4-room-415",
-      "number": "415",
       "name": "Accessible Bathroom 415",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-415"
-      ],
-      "labelPosition": {
-        "lat": 42.2738210641706,
-        "lng": -71.80619061539906
-      }
+      ]
     },
     {
       "id": "floor-4-room-416",
-      "number": "416",
       "name": "Accessible Bathroom 416",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-416"
-      ],
-      "labelPosition": {
-        "lat": 42.273799863753695,
-        "lng": -71.80619485043717
-      }
+      ]
     },
     {
       "id": "floor-4-room-417",
-      "number": "417",
       "name": "Room 417",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-417"
-      ],
-      "labelPosition": {
-        "lat": 42.273779420494535,
-        "lng": -71.80619893422391
-      }
+      ]
     },
     {
       "id": "floor-5-room-500",
-      "number": "500",
       "name": "Unity Hall 500",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-500"
-      ],
-      "labelPosition": {
-        "lat": 42.27379007340791,
-        "lng": -71.80586059438903
-      }
+      ]
     },
     {
       "id": "floor-5-room-505",
-      "number": "505",
       "name": "Unity Hall 505",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-505"
-      ],
-      "labelPosition": {
-        "lat": 42.273808747097966,
-        "lng": -71.80602333156635
-      }
+      ]
     },
     {
       "id": "floor-5-room-520",
-      "number": "520",
       "name": "Unity Hall 520",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-520"
-      ],
-      "labelPosition": {
-        "lat": 42.273835318301394,
-        "lng": -71.80628605067129
-      }
+      ]
     },
     {
       "id": "floor-5-room-540",
-      "number": "540",
       "name": "Unity Hall 540",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-540",
         "floor-5-door-540-opening-1"
-      ],
-      "labelPosition": {
-        "lat": 42.27366086891757,
-        "lng": -71.80580592313038
-      }
+      ]
     },
     {
       "id": "floor-5-room-542",
-      "number": "542",
       "name": "Unity Hall 542",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-542"
-      ],
-      "labelPosition": {
-        "lat": 42.27365944425844,
-        "lng": -71.80598316873136
-      }
+      ]
     },
     {
       "id": "floor-5-room-544",
-      "number": "544",
       "name": "Unity Hall 544",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-544"
-      ],
-      "labelPosition": {
-        "lat": 42.27367117211419,
-        "lng": -71.80627295287228
-      }
+      ]
     },
     {
       "id": "floor-5-room-544a",
-      "number": "544A",
       "name": "Room 544A",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-544a"
-      ],
-      "labelPosition": {
-        "lat": 42.27367208432793,
-        "lng": -71.80615444765095
-      }
+      ]
     },
     {
       "id": "floor-5-room-544b",
-      "number": "544B",
       "name": "Room 544B",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-544b"
-      ],
-      "labelPosition": {
-        "lat": 42.273675689993354,
-        "lng": -71.80618723043456
-      }
+      ]
     },
     {
       "id": "floor-5-room-544c",
-      "number": "544C",
       "name": "Room 544C",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-544c"
-      ],
-      "labelPosition": {
-        "lat": 42.273679859044,
-        "lng": -71.8062251355281
-      }
+      ]
     },
     {
       "id": "floor-5-room-545",
-      "number": "545",
       "name": "Unity Hall 545",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-545"
-      ],
-      "labelPosition": {
-        "lat": 42.273693001100064,
-        "lng": -71.80638688973238
-      }
+      ]
     },
     {
       "id": "floor-5-room-546",
-      "number": "546",
       "name": "Unity Hall 546",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-546"
-      ],
-      "labelPosition": {
-        "lat": 42.27370289576234,
-        "lng": -71.80657547371602
-      }
+      ]
     },
     {
       "id": "floor-5-room-547",
-      "number": "547",
       "name": "Unity Hall 547",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-547"
-      ],
-      "labelPosition": {
-        "lat": 42.273737714661905,
-        "lng": -71.8065046062059
-      }
+      ]
     },
     {
       "id": "floor-5-room-548",
-      "number": "548",
       "name": "Unity Hall 548",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-548"
-      ],
-      "labelPosition": {
-        "lat": 42.273743932478425,
-        "lng": -71.80654000553935
-      }
+      ]
     },
     {
       "id": "floor-5-room-551",
-      "number": "551",
       "name": "Unity Hall 551",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-551"
-      ],
-      "labelPosition": {
-        "lat": 42.273758099086706,
-        "lng": -71.80666176423716
-      }
+      ]
     },
     {
       "id": "floor-5-room-552",
-      "number": "552",
       "name": "Unity Hall 552",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-552"
-      ],
-      "labelPosition": {
-        "lat": 42.27373005160719,
-        "lng": -71.80666739854932
-      }
+      ]
     },
     {
       "id": "floor-5-room-553",
-      "number": "553",
       "name": "Unity Hall 553",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-553"
-      ],
-      "labelPosition": {
-        "lat": 42.273705907004654,
-        "lng": -71.80667329592993
-      }
+      ]
     },
     {
       "id": "floor-5-room-532",
-      "number": "532",
       "name": "Room 532",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-532"
-      ],
-      "labelPosition": {
-        "lat": 42.27372284196916,
-        "lng": -71.80621440671783
-      }
+      ]
     },
     {
       "id": "floor-5-room-511",
-      "number": "511",
       "name": "Men's Bathroom 511",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-511"
-      ],
-      "labelPosition": {
-        "lat": 42.27377438902683,
-        "lng": -71.8061265665129
-      }
+      ]
     },
     {
       "id": "floor-5-room-512",
-      "number": "512",
       "name": "Women's Bathroom 512",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-512"
-      ],
-      "labelPosition": {
-        "lat": 42.27381748462904,
-        "lng": -71.80611686216463
-      }
+      ]
     },
     {
       "id": "floor-5-room-515",
-      "number": "515",
       "name": "Accessible Bathroom 515",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-515"
-      ],
-      "labelPosition": {
-        "lat": 42.27382051645043,
-        "lng": -71.80619373830265
-      }
+      ]
     },
     {
       "id": "floor-5-room-516",
-      "number": "516",
       "name": "Accessible Bathroom 516",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-516"
-      ],
-      "labelPosition": {
-        "lat": 42.27380004937078,
-        "lng": -71.80619784982774
-      }
+      ]
     },
     {
       "id": "floor-5-room-517",
-      "number": "517",
       "name": "Accessible Bathroom 517",
       "floor": "floor-5",
       "doors": [
         "floor-5-door-517"
-      ],
-      "labelPosition": {
-        "lat": 42.2737781788882,
-        "lng": -71.80620329037222
-      }
+      ]
     },
     {
       "id": "floor-3-room-367",
-      "number": "367",
       "name": "Unity Hall 367",
       "floor": "floor-3",
-      "doors": [],
-      "unmappedReason": "No corresponding label or distinct doorway could be corroborated on the recovered numbered plan."
+      "doors": []
     },
     {
       "id": "floor-3-room-368",
-      "number": "368",
       "name": "Unity Hall 368",
       "floor": "floor-3",
-      "doors": [],
-      "unmappedReason": "No corresponding label or distinct doorway could be corroborated on the recovered numbered plan."
+      "doors": []
     },
     {
       "id": "floor-3-room-374",
-      "number": "374",
       "name": "Unity Hall 374",
       "floor": "floor-3",
-      "doors": [],
-      "unmappedReason": "No corresponding label or distinct doorway could be corroborated on the recovered numbered plan."
+      "doors": []
     },
     {
       "id": "floor-4-room-446",
-      "number": "446",
       "name": "Unity Hall 446",
       "floor": "floor-4",
       "doors": [
         "floor-4-door-446"
-      ],
-      "labelPosition": {
-        "lat": 42.27364993774283,
-        "lng": -71.80611058042311
-      }
+      ]
     }
   ],
   "entrances": [
     {
-      "id": "entrance-floor-1",
-      "outdoorEntranceName": "Floor 1 Entrance",
-      "node": "unity-hall-entrance-floor-1",
-      "accessibility": "unknown",
-      "alignment": "preliminary"
+      "node": "unity-hall-entrance-floor-1"
     },
     {
-      "id": "entrance-north-boynton-lot",
-      "outdoorEntranceName": "North Boyton Lot Entrance",
-      "node": "unity-hall-entrance-north-boynton-lot",
-      "accessibility": "unknown",
-      "alignment": "preliminary"
+      "node": "unity-hall-entrance-north-boynton-lot"
     },
     {
-      "id": "entrance-floor-2-side",
-      "outdoorEntranceName": "Floor 2 Side Entrance",
-      "node": "unity-hall-entrance-floor-2-side",
-      "accessibility": "unknown",
-      "alignment": "preliminary"
+      "node": "unity-hall-entrance-floor-2-side"
     },
     {
-      "id": "entrance-floor-5",
-      "outdoorEntranceName": "Floor 5 Entrance",
-      "node": "unity-hall-entrance-floor-5",
-      "accessibility": "unknown",
-      "alignment": "preliminary"
+      "node": "unity-hall-entrance-floor-5"
     }
   ],
-  "mapping": {
-    "unresolved": [
-      {
-        "floor": "floor-1",
-        "kind": "doorway",
-        "reference": "141",
-        "reason": "Plan groups 141–143 behind a shared threshold. The indicated doorway serves that group; separate internal doors are unverified."
-      },
-      {
-        "floor": "floor-1",
-        "kind": "connector",
-        "reference": "Stair A",
-        "reason": "The stair is drawn. Public re-entry and allowed direction remain unconfirmed."
-      },
-      {
-        "floor": "floor-1",
-        "kind": "connector",
-        "reference": "Stair B",
-        "reason": "The stair is drawn. Public re-entry and allowed direction remain unconfirmed."
-      },
-      {
-        "floor": "floor-1",
-        "kind": "entrance",
-        "reference": "North Boyton Lot Entrance",
-        "reason": "The exterior threshold opens into the footprint marked 141-143. This is a destination-only approach; a general hall connection and public access remain unresolved."
-      },
-      {
-        "floor": "floor-1",
-        "kind": "corridor",
-        "reference": "Upper west pocket",
-        "reason": "The shape adjoining room 150 could be part of the room or a vestibule; only the separately drawn entrance approach is mapped."
-      },
-      {
-        "floor": "floor-1",
-        "kind": "corridor",
-        "reference": "Upper hallway dotted line",
-        "reason": "The upper hallway (numbered plan near [798,292]; blank plan near pixel 686,285) is crossed by a dotted line that continues the lower edge of room 132. It stays mapped as an opening from the drawing only. Whether it is an open partition, a doorway or a closed or locked separation needs field verification; rooms 132 and 144 to 148 are reached through it."
-      },
-      {
-        "floor": "floor-2",
-        "kind": "connector",
-        "reference": "Stair A",
-        "reason": "The stair is drawn. Public re-entry and allowed direction remain unconfirmed."
-      },
-      {
-        "floor": "floor-2",
-        "kind": "connector",
-        "reference": "Stair B",
-        "reason": "The stair is drawn. Public re-entry and allowed direction remain unconfirmed."
-      },
-      {
-        "floor": "floor-2",
-        "kind": "doorway",
-        "reference": "240 south-east opening",
-        "reason": "The plan shows lobby 240 open to the main hallway beside Stair A (numbered plan [202,289]; blank plan near pixel 158,269): no wall or dotted door is drawn. Mapped as an opening from the drawing only. Whether it is open, has doors, or is restricted needs field verification."
-      },
-      {
-        "floor": "floor-2",
-        "kind": "corridor",
-        "reference": "West-north dotted partition",
-        "reason": "The west-to-north hallway join (numbered plan [574,118] to [626,118]; blank plan near pixel 519,118) crosses a dotted line drawn across the hallway. It stays mapped as an opening from the drawing only. Whether it is an open partition, a doorway or a closed or locked separation needs field verification. It lay on the former 235 to E2 detour."
-      },
-      {
-        "floor": "floor-3",
-        "kind": "connector",
-        "reference": "Stair A",
-        "reason": "The stair is drawn. Public re-entry and allowed direction remain unconfirmed."
-      },
-      {
-        "floor": "floor-3",
-        "kind": "connector",
-        "reference": "Stair B",
-        "reason": "The stair is drawn. Public re-entry and allowed direction remain unconfirmed."
-      },
-      {
-        "floor": "floor-3",
-        "kind": "doorway",
-        "reference": "340 south-east opening",
-        "reason": "The plan shows lobby 340 open to the main hallway beside Stair A (numbered plan [200,300]; blank plan near pixel 235,344): no wall or dotted door is drawn. Mapped as an opening from the drawing only. Whether it is open, has doors, or is restricted needs field verification."
-      },
-      {
-        "floor": "floor-4",
-        "kind": "connector",
-        "reference": "Stair A",
-        "reason": "The stair is drawn. Public re-entry and allowed direction remain unconfirmed."
-      },
-      {
-        "floor": "floor-4",
-        "kind": "connector",
-        "reference": "Stair B",
-        "reason": "The stair is drawn. Public re-entry and allowed direction remain unconfirmed."
-      },
-      {
-        "floor": "floor-4",
-        "kind": "doorway",
-        "reference": "440 south-east opening",
-        "reason": "The plan shows lobby 440 open to the main hallway beside Stair A (numbered plan [133,193]; blank plan near pixel 213,315): no wall or dotted door is drawn. Mapped as an opening from the drawing only. Whether it is open, has doors, or is restricted needs field verification."
-      },
-      {
-        "floor": "floor-4",
-        "kind": "connector",
-        "reference": "Stair C",
-        "reason": "Drawn extent differs between floors 4 and 5. The accessible landing and usable connection are unresolved."
-      },
-      {
-        "floor": "floor-5",
-        "kind": "doorway",
-        "reference": "544",
-        "reason": "The southern approach enters a labelled open area; the boundary is inferred and the adjoining links serve specific rooms."
-      },
-      {
-        "floor": "floor-5",
-        "kind": "doorway",
-        "reference": "546",
-        "reason": "The drawing shows open approach into the labelled area. The exact doorway and public access are unconfirmed; adjacent interior links are destination-only."
-      },
-      {
-        "floor": "floor-5",
-        "kind": "connector",
-        "reference": "Stair A",
-        "reason": "The stair is drawn. Public re-entry and allowed direction remain unconfirmed."
-      },
-      {
-        "floor": "floor-5",
-        "kind": "connector",
-        "reference": "Stair B",
-        "reason": "The stair is drawn. Public re-entry and allowed direction remain unconfirmed."
-      },
-      {
-        "floor": "floor-5",
-        "kind": "doorway",
-        "reference": "540 south-east opening",
-        "reason": "The plan shows lobby 540 open to the main hallway beside Stair A (numbered plan [124,214]; blank plan near pixel 147,260): no wall or dotted door is drawn. Mapped as an opening from the drawing only. Whether it is open, has doors, or is restricted needs field verification."
-      },
-      {
-        "floor": "floor-5",
-        "kind": "connector",
-        "reference": "Stair C",
-        "reason": "The lower edge and landing are unclear and cannot be confidently paired with floor 4."
-      }
-    ]
-  },
-  "version": "1.0",
-  "defaults": {
-    "nodes": {
-      "access": "unknown",
-      "evidence": {
-        "geometry": {
-          "source": "plan-inferred",
-          "reference": "Reviewed numbered plan registered to original blank plan"
-        }
-      }
-    },
-    "connections": {
-      "access": "unknown",
-      "accessibility": "unknown",
-      "evidence": {
-        "geometry": {
-          "source": "plan-inferred",
-          "reference": "Reviewed numbered plan registered to original blank plan"
-        }
-      }
-    }
-  },
   "nodes": [
     [
       "floor-1-hall-1",
@@ -4296,39 +3383,11 @@
     },
     "floor-1-stop-e1": {
       "name": "Elevator E1",
-      "connector": {
-        "id": "E1",
-        "stepFreeLanding": true
-      },
-      "evidence": {
-        "geometry": {
-          "source": "plan-inferred",
-          "reference": "Reviewed numbered plan registered to original blank plan"
-        },
-        "accessibility": {
-          "source": "user-confirmed",
-          "reference": "Step-free landings. Full wheelchair accessibility is unverified."
-        }
-      },
       "floor": "floor-1",
       "kind": "elevator"
     },
     "floor-1-stop-e2": {
       "name": "Elevator E2",
-      "connector": {
-        "id": "E2",
-        "stepFreeLanding": true
-      },
-      "evidence": {
-        "geometry": {
-          "source": "plan-inferred",
-          "reference": "Reviewed numbered plan registered to original blank plan"
-        },
-        "accessibility": {
-          "source": "user-confirmed",
-          "reference": "Step-free landings. Full wheelchair accessibility is unverified."
-        }
-      },
       "floor": "floor-1",
       "kind": "elevator"
     },
@@ -4338,9 +3397,6 @@
     },
     "floor-1-stop-a": {
       "name": "Stair A",
-      "connector": {
-        "id": "A"
-      },
       "floor": "floor-1",
       "kind": "stairs"
     },
@@ -4350,9 +3406,6 @@
     },
     "floor-1-stop-b": {
       "name": "Stair B",
-      "connector": {
-        "id": "B"
-      },
       "floor": "floor-1",
       "kind": "stairs"
     },
@@ -4711,20 +3764,6 @@
     },
     "floor-2-stop-e1": {
       "name": "Elevator E1",
-      "connector": {
-        "id": "E1",
-        "stepFreeLanding": true
-      },
-      "evidence": {
-        "geometry": {
-          "source": "plan-inferred",
-          "reference": "Reviewed numbered plan registered to original blank plan"
-        },
-        "accessibility": {
-          "source": "user-confirmed",
-          "reference": "Step-free landings. Full wheelchair accessibility is unverified."
-        }
-      },
       "floor": "floor-2",
       "kind": "elevator"
     },
@@ -4734,20 +3773,6 @@
     },
     "floor-2-stop-e2": {
       "name": "Elevator E2",
-      "connector": {
-        "id": "E2",
-        "stepFreeLanding": true
-      },
-      "evidence": {
-        "geometry": {
-          "source": "plan-inferred",
-          "reference": "Reviewed numbered plan registered to original blank plan"
-        },
-        "accessibility": {
-          "source": "user-confirmed",
-          "reference": "Step-free landings. Full wheelchair accessibility is unverified."
-        }
-      },
       "floor": "floor-2",
       "kind": "elevator"
     },
@@ -4757,17 +3782,11 @@
     },
     "floor-2-stop-a": {
       "name": "Stair A",
-      "connector": {
-        "id": "A"
-      },
       "floor": "floor-2",
       "kind": "stairs"
     },
     "floor-2-stop-b": {
       "name": "Stair B",
-      "connector": {
-        "id": "B"
-      },
       "floor": "floor-2",
       "kind": "stairs"
     },
@@ -5172,39 +4191,11 @@
     },
     "floor-3-stop-e1": {
       "name": "Elevator E1",
-      "connector": {
-        "id": "E1",
-        "stepFreeLanding": true
-      },
-      "evidence": {
-        "geometry": {
-          "source": "plan-inferred",
-          "reference": "Reviewed numbered plan registered to original blank plan"
-        },
-        "accessibility": {
-          "source": "user-confirmed",
-          "reference": "Step-free landings. Full wheelchair accessibility is unverified."
-        }
-      },
       "floor": "floor-3",
       "kind": "elevator"
     },
     "floor-3-stop-e2": {
       "name": "Elevator E2",
-      "connector": {
-        "id": "E2",
-        "stepFreeLanding": true
-      },
-      "evidence": {
-        "geometry": {
-          "source": "plan-inferred",
-          "reference": "Reviewed numbered plan registered to original blank plan"
-        },
-        "accessibility": {
-          "source": "user-confirmed",
-          "reference": "Step-free landings. Full wheelchair accessibility is unverified."
-        }
-      },
       "floor": "floor-3",
       "kind": "elevator"
     },
@@ -5214,17 +4205,11 @@
     },
     "floor-3-stop-a": {
       "name": "Stair A",
-      "connector": {
-        "id": "A"
-      },
       "floor": "floor-3",
       "kind": "stairs"
     },
     "floor-3-stop-b": {
       "name": "Stair B",
-      "connector": {
-        "id": "B"
-      },
       "floor": "floor-3",
       "kind": "stairs"
     },
@@ -5569,47 +4554,16 @@
     },
     "floor-4-stop-c": {
       "name": "Stair C",
-      "connector": {
-        "id": "C"
-      },
       "floor": "floor-4",
       "kind": "stairs"
     },
     "floor-4-stop-e1": {
       "name": "Elevator E1",
-      "connector": {
-        "id": "E1",
-        "stepFreeLanding": true
-      },
-      "evidence": {
-        "geometry": {
-          "source": "plan-inferred",
-          "reference": "Reviewed numbered plan registered to original blank plan"
-        },
-        "accessibility": {
-          "source": "user-confirmed",
-          "reference": "Step-free landings. Full wheelchair accessibility is unverified."
-        }
-      },
       "floor": "floor-4",
       "kind": "elevator"
     },
     "floor-4-stop-e2": {
       "name": "Elevator E2",
-      "connector": {
-        "id": "E2",
-        "stepFreeLanding": true
-      },
-      "evidence": {
-        "geometry": {
-          "source": "plan-inferred",
-          "reference": "Reviewed numbered plan registered to original blank plan"
-        },
-        "accessibility": {
-          "source": "user-confirmed",
-          "reference": "Step-free landings. Full wheelchair accessibility is unverified."
-        }
-      },
       "floor": "floor-4",
       "kind": "elevator"
     },
@@ -5619,17 +4573,11 @@
     },
     "floor-4-stop-a": {
       "name": "Stair A",
-      "connector": {
-        "id": "A"
-      },
       "floor": "floor-4",
       "kind": "stairs"
     },
     "floor-4-stop-b": {
       "name": "Stair B",
-      "connector": {
-        "id": "B"
-      },
       "floor": "floor-4",
       "kind": "stairs"
     },
@@ -5890,28 +4838,11 @@
     },
     "floor-5-stop-c": {
       "name": "Stair C",
-      "connector": {
-        "id": "C"
-      },
       "floor": "floor-5",
       "kind": "stairs"
     },
     "floor-5-stop-e1": {
       "name": "Elevator E1",
-      "connector": {
-        "id": "E1",
-        "stepFreeLanding": true
-      },
-      "evidence": {
-        "geometry": {
-          "source": "plan-inferred",
-          "reference": "Reviewed numbered plan registered to original blank plan"
-        },
-        "accessibility": {
-          "source": "user-confirmed",
-          "reference": "Step-free landings. Full wheelchair accessibility is unverified."
-        }
-      },
       "floor": "floor-5",
       "kind": "elevator"
     },
@@ -5921,20 +4852,6 @@
     },
     "floor-5-stop-e2": {
       "name": "Elevator E2",
-      "connector": {
-        "id": "E2",
-        "stepFreeLanding": true
-      },
-      "evidence": {
-        "geometry": {
-          "source": "plan-inferred",
-          "reference": "Reviewed numbered plan registered to original blank plan"
-        },
-        "accessibility": {
-          "source": "user-confirmed",
-          "reference": "Step-free landings. Full wheelchair accessibility is unverified."
-        }
-      },
       "floor": "floor-5",
       "kind": "elevator"
     },
@@ -5944,17 +4861,11 @@
     },
     "floor-5-stop-a": {
       "name": "Stair A",
-      "connector": {
-        "id": "A"
-      },
       "floor": "floor-5",
       "kind": "stairs"
     },
     "floor-5-stop-b": {
       "name": "Stair B",
-      "connector": {
-        "id": "B"
-      },
       "floor": "floor-5",
       "kind": "stairs"
     },
@@ -5990,3049 +4901,2294 @@
     "floor-1-door-150": [
       {
         "to": "floor-1-hall-6",
-        "kind": "door",
-        "edgeIndex": 0
+        "kind": "door"
       }
     ],
     "floor-1-door-151": [
       {
         "to": "floor-1-hall-13",
-        "kind": "door",
-        "edgeIndex": 1
+        "kind": "door"
       }
     ],
     "floor-1-door-148": [
       {
         "to": "floor-1-hall-11",
-        "kind": "door",
-        "edgeIndex": 2
+        "kind": "door"
       }
     ],
     "floor-1-door-146": [
       {
         "to": "floor-1-hall-14",
-        "kind": "door",
-        "edgeIndex": 3
+        "kind": "door"
       }
     ],
     "floor-1-door-147": [
       {
         "to": "floor-1-hall-12",
-        "kind": "door",
-        "edgeIndex": 4
+        "kind": "door"
       }
     ],
     "floor-1-door-145": [
       {
         "to": "floor-1-hall-11",
-        "kind": "door",
-        "edgeIndex": 5
+        "kind": "door"
       }
     ],
     "floor-1-door-144": [
       {
         "to": "floor-1-hall-15",
-        "kind": "door",
-        "edgeIndex": 6
+        "kind": "door"
       }
     ],
     "floor-1-door-132": [
       {
         "to": "floor-1-hall-16",
-        "kind": "door",
-        "edgeIndex": 7
+        "kind": "door"
       }
     ],
     "floor-1-door-100": [
       {
         "to": "floor-1-hall-17",
-        "kind": "door",
-        "edgeIndex": 8
+        "kind": "door"
       }
     ],
     "floor-1-door-111": [
       {
         "to": "floor-1-hall-19",
-        "kind": "door",
-        "edgeIndex": 9
+        "kind": "door"
       }
     ],
     "floor-1-hall-19": [
       {
         "to": "floor-1-hall-18",
-        "kind": "walk",
-        "edgeIndex": 10
+        "kind": "walk"
       }
     ],
     "floor-1-door-112": [
       {
         "to": "floor-1-hall-21",
-        "kind": "door",
-        "edgeIndex": 11
+        "kind": "door"
       }
     ],
     "floor-1-hall-21": [
       {
         "to": "floor-1-hall-20",
-        "kind": "walk",
-        "edgeIndex": 12
+        "kind": "walk"
       }
     ],
     "floor-1-door-115": [
       {
         "to": "floor-1-hall-22",
-        "kind": "door",
-        "edgeIndex": 13
+        "kind": "door"
       }
     ],
     "floor-1-door-116": [
       {
         "to": "floor-1-hall-18",
-        "kind": "door",
-        "edgeIndex": 14
+        "kind": "door"
       }
     ],
     "floor-1-door-117": [
       {
         "to": "floor-1-hall-23",
-        "kind": "door",
-        "edgeIndex": 15
+        "kind": "door"
       }
     ],
     "floor-1-door-141": [
       {
         "to": "floor-1-hall-5",
-        "kind": "door",
-        "edgeIndex": 16
+        "kind": "door"
       }
     ],
     "floor-1-stop-e1": [
       {
         "to": "floor-1-hall-4",
-        "kind": "door",
-        "edgeIndex": 17
+        "kind": "door"
       },
       {
         "to": "floor-2-stop-e1",
         "kind": "elevator",
-        "seconds": 8,
-        "timing": {
-          "basis": "estimated",
-          "reference": "Planning allowance per adjacent floor. Wait and door dwell are unmeasured."
-        },
-        "evidence": {
-          "geometry": {
-            "source": "user-confirmed",
-            "reference": "Serves all five floors."
-          }
-        },
-        "edgeIndex": 370
+        "seconds": 8
       }
     ],
     "floor-1-stop-e2": [
       {
         "to": "floor-1-hall-24",
-        "kind": "door",
-        "edgeIndex": 18
+        "kind": "door"
       },
       {
         "to": "floor-2-stop-e2",
         "kind": "elevator",
-        "seconds": 8,
-        "timing": {
-          "basis": "estimated",
-          "reference": "Planning allowance per adjacent floor. Wait and door dwell are unmeasured."
-        },
-        "evidence": {
-          "geometry": {
-            "source": "user-confirmed",
-            "reference": "Serves all five floors."
-          }
-        },
-        "edgeIndex": 374
+        "seconds": 8
       }
     ],
     "floor-1-stop-a": [
       {
         "to": "floor-1-hall-25",
-        "kind": "door",
-        "edgeIndex": 19
+        "kind": "door"
       },
       {
         "to": "floor-2-stop-a",
         "kind": "stairs",
-        "accessibility": "inaccessible",
-        "seconds": 25,
-        "timing": {
-          "basis": "estimated",
-          "reference": "Planning allowance per flight between floors. Travel time is unmeasured."
-        },
-        "evidence": {
-          "geometry": {
-            "source": "plan-inferred",
-            "reference": "Reviewed numbered plan registered to original blank plan"
-          },
-          "accessibility": {
-            "source": "plan-inferred",
-            "reference": "Stairs are not step-free."
-          }
-        },
-        "edgeIndex": 378
+        "seconds": 25
       }
     ],
     "floor-1-stop-b": [
       {
         "to": "floor-1-hall-9",
-        "kind": "door",
-        "edgeIndex": 20
+        "kind": "door"
       },
       {
         "to": "floor-2-stop-b",
         "kind": "stairs",
-        "accessibility": "inaccessible",
-        "seconds": 25,
-        "timing": {
-          "basis": "estimated",
-          "reference": "Planning allowance per flight between floors. Travel time is unmeasured."
-        },
-        "evidence": {
-          "geometry": {
-            "source": "plan-inferred",
-            "reference": "Reviewed numbered plan registered to original blank plan"
-          },
-          "accessibility": {
-            "source": "plan-inferred",
-            "reference": "Stairs are not step-free."
-          }
-        },
-        "edgeIndex": 382
+        "seconds": 25
       }
     ],
     "unity-hall-entrance-floor-1": [
       {
         "to": "floor-1-hall-26",
-        "kind": "door",
-        "entranceConnection": "unity-hall-entrance-floor-1",
-        "edgeIndex": 21
+        "kind": "door"
       }
     ],
     "floor-1-hall-26": [
       {
         "to": "floor-1-hall-27",
-        "kind": "walk",
-        "entranceConnection": "unity-hall-entrance-floor-1",
-        "edgeIndex": 22
+        "kind": "walk"
       }
     ],
     "floor-1-hall-27": [
       {
         "to": "floor-1-hall-7",
-        "kind": "walk",
-        "entranceConnection": "unity-hall-entrance-floor-1",
-        "edgeIndex": 23
+        "kind": "walk"
       }
     ],
     "unity-hall-entrance-north-boynton-lot": [
       {
         "to": "floor-1-hall-28",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-1-room-141"
-        ],
-        "entranceConnection": "unity-hall-entrance-north-boynton-lot",
-        "edgeIndex": 24
+        "kind": "door"
       }
     ],
     "floor-1-hall-28": [
       {
         "to": "floor-1-hall-29",
-        "kind": "walk",
-        "destinationRooms": [
-          "floor-1-room-141"
-        ],
-        "entranceConnection": "unity-hall-entrance-north-boynton-lot",
-        "edgeIndex": 25
+        "kind": "walk"
       }
     ],
     "floor-1-hall-29": [
       {
         "to": "floor-1-hall-30",
-        "kind": "walk",
-        "destinationRooms": [
-          "floor-1-room-141"
-        ],
-        "entranceConnection": "unity-hall-entrance-north-boynton-lot",
-        "edgeIndex": 26
+        "kind": "walk"
       }
     ],
     "floor-1-hall-30": [
       {
         "to": "floor-1-door-141",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-1-room-141"
-        ],
-        "entranceConnection": "unity-hall-entrance-north-boynton-lot",
-        "edgeIndex": 27
+        "kind": "door"
       }
     ],
     "floor-1-hall-1": [
       {
         "to": "floor-1-hall-2",
-        "kind": "walk",
-        "edgeIndex": 28
+        "kind": "walk"
       }
     ],
     "floor-1-hall-2": [
       {
         "to": "floor-1-hall-17",
-        "kind": "walk",
-        "edgeIndex": 29
+        "kind": "walk"
       },
       {
         "to": "floor-1-hall-25",
-        "kind": "walk",
-        "edgeIndex": 36
+        "kind": "walk"
       }
     ],
     "floor-1-hall-17": [
       {
         "to": "floor-1-hall-13",
-        "kind": "walk",
-        "edgeIndex": 30
+        "kind": "walk"
       }
     ],
     "floor-1-hall-13": [
       {
         "to": "floor-1-hall-24",
-        "kind": "walk",
-        "edgeIndex": 31
+        "kind": "walk"
       }
     ],
     "floor-1-hall-24": [
       {
         "to": "floor-1-hall-3",
-        "kind": "walk",
-        "edgeIndex": 32
+        "kind": "walk"
       }
     ],
     "floor-1-hall-3": [
       {
         "to": "floor-1-hall-4",
-        "kind": "walk",
-        "edgeIndex": 33
+        "kind": "walk"
       }
     ],
     "floor-1-hall-4": [
       {
         "to": "floor-1-hall-16",
-        "kind": "walk",
-        "edgeIndex": 34
+        "kind": "walk"
       },
       {
         "to": "floor-1-hall-23",
-        "kind": "walk",
-        "edgeIndex": 39
+        "kind": "walk"
       }
     ],
     "floor-1-hall-16": [
       {
         "to": "floor-1-hall-5",
-        "kind": "walk",
-        "edgeIndex": 35
+        "kind": "walk"
       }
     ],
     "floor-1-hall-25": [
       {
         "to": "floor-1-hall-6",
-        "kind": "walk",
-        "edgeIndex": 37
+        "kind": "walk"
       }
     ],
     "floor-1-hall-6": [
       {
         "to": "floor-1-hall-7",
-        "kind": "walk",
-        "edgeIndex": 38
+        "kind": "walk"
       }
     ],
     "floor-1-hall-23": [
       {
         "to": "floor-1-hall-8",
-        "kind": "walk",
-        "edgeIndex": 40
+        "kind": "walk"
       }
     ],
     "floor-1-hall-8": [
       {
         "to": "floor-1-hall-18",
-        "kind": "walk",
-        "edgeIndex": 41
+        "kind": "walk"
       }
     ],
     "floor-1-hall-18": [
       {
         "to": "floor-1-hall-20",
-        "kind": "walk",
-        "edgeIndex": 42
+        "kind": "walk"
       }
     ],
     "floor-1-hall-20": [
       {
         "to": "floor-1-hall-22",
-        "kind": "walk",
-        "edgeIndex": 43
+        "kind": "walk"
       }
     ],
     "floor-1-hall-22": [
       {
         "to": "floor-1-hall-9",
-        "kind": "walk",
-        "edgeIndex": 44
+        "kind": "walk"
       }
     ],
     "floor-1-hall-5": [
       {
         "to": "floor-1-hall-15",
-        "kind": "walk",
-        "edgeIndex": 45
+        "kind": "walk"
       }
     ],
     "floor-1-hall-15": [
       {
         "to": "floor-1-hall-10",
-        "kind": "walk",
-        "edgeIndex": 46
+        "kind": "walk"
       }
     ],
     "floor-1-hall-10": [
       {
         "to": "floor-1-hall-14",
-        "kind": "walk",
-        "edgeIndex": 47
+        "kind": "walk"
       }
     ],
     "floor-1-hall-14": [
       {
         "to": "floor-1-hall-11",
-        "kind": "walk",
-        "edgeIndex": 48
+        "kind": "walk"
       }
     ],
     "floor-1-hall-11": [
       {
         "to": "floor-1-hall-12",
-        "kind": "walk",
-        "edgeIndex": 49
+        "kind": "walk"
       }
     ],
     "floor-2-hall-10": [
       {
         "to": "floor-2-hall-16",
-        "kind": "walk",
-        "edgeIndex": 50
+        "kind": "walk"
       },
       {
         "to": "floor-2-hall-11",
-        "kind": "walk",
-        "edgeIndex": 114
+        "kind": "walk"
       }
     ],
     "floor-2-hall-16": [
       {
         "to": "floor-2-hall-12",
-        "kind": "walk",
-        "edgeIndex": 51
+        "kind": "walk"
       }
     ],
     "floor-2-door-200": [
       {
         "to": "floor-2-hall-17",
-        "kind": "door",
-        "edgeIndex": 52
+        "kind": "door"
       }
     ],
     "floor-2-door-250": [
       {
         "to": "floor-2-hall-18",
-        "kind": "door",
-        "edgeIndex": 53
+        "kind": "door"
       },
       {
         "to": "floor-2-hall-41",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-2-room-240"
-        ],
-        "edgeIndex": 85
+        "kind": "door"
       }
     ],
     "floor-2-door-241": [
       {
         "to": "floor-2-hall-19",
-        "kind": "door",
-        "edgeIndex": 54
+        "kind": "door"
       }
     ],
     "floor-2-door-220": [
       {
         "to": "floor-2-hall-6",
-        "kind": "door",
-        "edgeIndex": 55
+        "kind": "door"
       }
     ],
     "floor-2-door-211": [
       {
         "to": "floor-2-hall-7",
-        "kind": "door",
-        "edgeIndex": 56
+        "kind": "door"
       }
     ],
     "floor-2-door-212": [
       {
         "to": "floor-2-hall-21",
-        "kind": "door",
-        "edgeIndex": 57
+        "kind": "door"
       }
     ],
     "floor-2-hall-21": [
       {
         "to": "floor-2-hall-20",
-        "kind": "walk",
-        "edgeIndex": 58
+        "kind": "walk"
       }
     ],
     "floor-2-door-217": [
       {
         "to": "floor-2-hall-22",
-        "kind": "door",
-        "edgeIndex": 59
+        "kind": "door"
       }
     ],
     "floor-2-door-216": [
       {
         "to": "floor-2-hall-23",
-        "kind": "door",
-        "edgeIndex": 60
+        "kind": "door"
       }
     ],
     "floor-2-door-215": [
       {
         "to": "floor-2-hall-24",
-        "kind": "door",
-        "edgeIndex": 61
+        "kind": "door"
       }
     ],
     "floor-2-door-235": [
       {
         "to": "floor-2-hall-25",
-        "kind": "door",
-        "edgeIndex": 62
+        "kind": "door"
       },
       {
         "to": "floor-2-hall-39",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-2-room-235a"
-        ],
-        "edgeIndex": 82
+        "kind": "door"
       }
     ],
     "floor-2-door-246": [
       {
         "to": "floor-2-hall-26",
-        "kind": "door",
-        "edgeIndex": 63
+        "kind": "door"
       }
     ],
     "floor-2-door-247": [
       {
         "to": "floor-2-hall-27",
-        "kind": "door",
-        "edgeIndex": 64
+        "kind": "door"
       }
     ],
     "floor-2-door-248": [
       {
         "to": "floor-2-hall-26",
-        "kind": "door",
-        "edgeIndex": 65
+        "kind": "door"
       }
     ],
     "floor-2-door-249": [
       {
         "to": "floor-2-hall-28",
-        "kind": "door",
-        "edgeIndex": 66
+        "kind": "door"
       }
     ],
     "floor-2-door-232": [
       {
         "to": "floor-2-hall-29",
-        "kind": "door",
-        "edgeIndex": 67
+        "kind": "door"
       }
     ],
     "floor-2-door-271": [
       {
         "to": "floor-2-hall-30",
-        "kind": "door",
-        "edgeIndex": 68
+        "kind": "door"
       }
     ],
     "floor-2-door-272": [
       {
         "to": "floor-2-hall-31",
-        "kind": "door",
-        "edgeIndex": 69
+        "kind": "door"
       }
     ],
     "floor-2-door-273": [
       {
         "to": "floor-2-hall-32",
-        "kind": "door",
-        "edgeIndex": 70
+        "kind": "door"
       }
     ],
     "floor-2-door-276": [
       {
         "to": "floor-2-hall-33",
-        "kind": "door",
-        "edgeIndex": 71
+        "kind": "door"
       }
     ],
     "floor-2-door-277": [
       {
         "to": "floor-2-hall-34",
-        "kind": "door",
-        "edgeIndex": 72
+        "kind": "door"
       }
     ],
     "floor-2-door-278": [
       {
         "to": "floor-2-hall-14",
-        "kind": "door",
-        "edgeIndex": 73
+        "kind": "door"
       }
     ],
     "floor-2-door-281": [
       {
         "to": "floor-2-hall-12",
-        "kind": "door",
-        "edgeIndex": 74
+        "kind": "door"
       }
     ],
     "floor-2-door-282": [
       {
         "to": "floor-2-hall-35",
-        "kind": "door",
-        "edgeIndex": 75
+        "kind": "door"
       }
     ],
     "floor-2-door-283": [
       {
         "to": "floor-2-hall-36",
-        "kind": "door",
-        "edgeIndex": 76
+        "kind": "door"
       }
     ],
     "floor-2-door-284": [
       {
         "to": "floor-2-hall-37",
-        "kind": "door",
-        "edgeIndex": 77
+        "kind": "door"
       }
     ],
     "floor-2-door-285": [
       {
         "to": "floor-2-hall-38",
-        "kind": "door",
-        "edgeIndex": 78
+        "kind": "door"
       }
     ],
     "floor-2-door-286": [
       {
         "to": "floor-2-hall-33",
-        "kind": "door",
-        "edgeIndex": 79
+        "kind": "door"
       }
     ],
     "floor-2-door-287": [
       {
         "to": "floor-2-hall-34",
-        "kind": "door",
-        "edgeIndex": 80
+        "kind": "door"
       }
     ],
     "floor-2-door-288": [
       {
         "to": "floor-2-hall-14",
-        "kind": "door",
-        "edgeIndex": 81
+        "kind": "door"
       }
     ],
     "floor-2-hall-39": [
       {
         "to": "floor-2-hall-40",
-        "kind": "walk",
-        "destinationRooms": [
-          "floor-2-room-235a"
-        ],
-        "edgeIndex": 83
+        "kind": "walk"
       }
     ],
     "floor-2-hall-40": [
       {
         "to": "floor-2-door-235a",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-2-room-235a"
-        ],
-        "edgeIndex": 84
+        "kind": "door"
       }
     ],
     "floor-2-hall-41": [
       {
         "to": "floor-2-hall-42",
-        "kind": "walk",
-        "destinationRooms": [
-          "floor-2-room-240"
-        ],
-        "edgeIndex": 86
+        "kind": "walk"
       }
     ],
     "floor-2-hall-42": [
       {
         "to": "floor-2-door-240",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-2-room-240"
-        ],
-        "edgeIndex": 87
+        "kind": "door"
       }
     ],
     "floor-2-stop-e1": [
       {
         "to": "floor-2-hall-43",
-        "kind": "door",
-        "edgeIndex": 88
+        "kind": "door"
       },
       {
         "to": "floor-3-stop-e1",
         "kind": "elevator",
-        "seconds": 8,
-        "timing": {
-          "basis": "estimated",
-          "reference": "Planning allowance per adjacent floor. Wait and door dwell are unmeasured."
-        },
-        "evidence": {
-          "geometry": {
-            "source": "user-confirmed",
-            "reference": "Serves all five floors."
-          }
-        },
-        "edgeIndex": 371
+        "seconds": 8
       }
     ],
     "floor-2-stop-e2": [
       {
         "to": "floor-2-hall-44",
-        "kind": "door",
-        "edgeIndex": 89
+        "kind": "door"
       },
       {
         "to": "floor-3-stop-e2",
         "kind": "elevator",
-        "seconds": 8,
-        "timing": {
-          "basis": "estimated",
-          "reference": "Planning allowance per adjacent floor. Wait and door dwell are unmeasured."
-        },
-        "evidence": {
-          "geometry": {
-            "source": "user-confirmed",
-            "reference": "Serves all five floors."
-          }
-        },
-        "edgeIndex": 375
+        "seconds": 8
       }
     ],
     "floor-2-stop-a": [
       {
         "to": "floor-2-hall-1",
-        "kind": "door",
-        "edgeIndex": 90
+        "kind": "door"
       },
       {
         "to": "floor-3-stop-a",
         "kind": "stairs",
-        "accessibility": "inaccessible",
-        "seconds": 25,
-        "timing": {
-          "basis": "estimated",
-          "reference": "Planning allowance per flight between floors. Travel time is unmeasured."
-        },
-        "evidence": {
-          "geometry": {
-            "source": "plan-inferred",
-            "reference": "Reviewed numbered plan registered to original blank plan"
-          },
-          "accessibility": {
-            "source": "plan-inferred",
-            "reference": "Stairs are not step-free."
-          }
-        },
-        "edgeIndex": 379
+        "seconds": 25
       }
     ],
     "floor-2-stop-b": [
       {
         "to": "floor-2-hall-8",
-        "kind": "door",
-        "edgeIndex": 91
+        "kind": "door"
       },
       {
         "to": "floor-3-stop-b",
         "kind": "stairs",
-        "accessibility": "inaccessible",
-        "seconds": 25,
-        "timing": {
-          "basis": "estimated",
-          "reference": "Planning allowance per flight between floors. Travel time is unmeasured."
-        },
-        "evidence": {
-          "geometry": {
-            "source": "plan-inferred",
-            "reference": "Reviewed numbered plan registered to original blank plan"
-          },
-          "accessibility": {
-            "source": "plan-inferred",
-            "reference": "Stairs are not step-free."
-          }
-        },
-        "edgeIndex": 383
+        "seconds": 25
       }
     ],
     "unity-hall-entrance-floor-2-side": [
       {
         "to": "floor-2-hall-11",
-        "kind": "door",
-        "entranceConnection": "unity-hall-entrance-floor-2-side",
-        "edgeIndex": 92
+        "kind": "door"
       }
     ],
     "floor-2-door-240-opening-1": [
       {
         "to": "floor-2-hall-45",
-        "kind": "door",
-        "edgeIndex": 93
+        "kind": "door"
       }
     ],
     "floor-2-hall-1": [
       {
         "to": "floor-2-hall-45",
-        "kind": "walk",
-        "edgeIndex": 94
+        "kind": "walk"
       }
     ],
     "floor-2-hall-45": [
       {
         "to": "floor-2-hall-19",
-        "kind": "walk",
-        "edgeIndex": 95
+        "kind": "walk"
       }
     ],
     "floor-2-hall-19": [
       {
         "to": "floor-2-hall-17",
-        "kind": "walk",
-        "edgeIndex": 96
+        "kind": "walk"
       }
     ],
     "floor-2-hall-17": [
       {
         "to": "floor-2-hall-2",
-        "kind": "walk",
-        "edgeIndex": 97
+        "kind": "walk"
       }
     ],
     "floor-2-hall-2": [
       {
         "to": "floor-2-hall-3",
-        "kind": "walk",
-        "edgeIndex": 98
+        "kind": "walk"
       }
     ],
     "floor-2-hall-3": [
       {
         "to": "floor-2-hall-44",
-        "kind": "walk",
-        "edgeIndex": 99
+        "kind": "walk"
       },
       {
         "to": "floor-2-hall-18",
-        "kind": "walk",
-        "edgeIndex": 111
+        "kind": "walk"
       }
     ],
     "floor-2-hall-44": [
       {
         "to": "floor-2-hall-4",
-        "kind": "walk",
-        "edgeIndex": 100
+        "kind": "walk"
       }
     ],
     "floor-2-hall-4": [
       {
         "to": "floor-2-hall-43",
-        "kind": "walk",
-        "edgeIndex": 101
+        "kind": "walk"
       }
     ],
     "floor-2-hall-43": [
       {
         "to": "floor-2-hall-5",
-        "kind": "walk",
-        "edgeIndex": 102
+        "kind": "walk"
       }
     ],
     "floor-2-hall-5": [
       {
         "to": "floor-2-hall-29",
-        "kind": "walk",
-        "edgeIndex": 103
+        "kind": "walk"
       },
       {
         "to": "floor-2-hall-22",
-        "kind": "walk",
-        "edgeIndex": 105
+        "kind": "walk"
       }
     ],
     "floor-2-hall-29": [
       {
         "to": "floor-2-hall-6",
-        "kind": "walk",
-        "edgeIndex": 104
+        "kind": "walk"
       }
     ],
     "floor-2-hall-22": [
       {
         "to": "floor-2-hall-7",
-        "kind": "walk",
-        "edgeIndex": 106
+        "kind": "walk"
       }
     ],
     "floor-2-hall-7": [
       {
         "to": "floor-2-hall-23",
-        "kind": "walk",
-        "edgeIndex": 107
+        "kind": "walk"
       }
     ],
     "floor-2-hall-23": [
       {
         "to": "floor-2-hall-20",
-        "kind": "walk",
-        "edgeIndex": 108
+        "kind": "walk"
       }
     ],
     "floor-2-hall-20": [
       {
         "to": "floor-2-hall-24",
-        "kind": "walk",
-        "edgeIndex": 109
+        "kind": "walk"
       }
     ],
     "floor-2-hall-24": [
       {
         "to": "floor-2-hall-8",
-        "kind": "walk",
-        "edgeIndex": 110
+        "kind": "walk"
       }
     ],
     "floor-2-hall-18": [
       {
         "to": "floor-2-hall-9",
-        "kind": "walk",
-        "edgeIndex": 112
+        "kind": "walk"
       }
     ],
     "floor-2-hall-9": [
       {
         "to": "floor-2-hall-10",
-        "kind": "walk",
-        "edgeIndex": 113
+        "kind": "walk"
       }
     ],
     "floor-2-hall-12": [
       {
         "to": "floor-2-hall-30",
-        "kind": "walk",
-        "edgeIndex": 115
+        "kind": "walk"
       }
     ],
     "floor-2-hall-30": [
       {
         "to": "floor-2-hall-35",
-        "kind": "walk",
-        "edgeIndex": 116
+        "kind": "walk"
       }
     ],
     "floor-2-hall-35": [
       {
         "to": "floor-2-hall-31",
-        "kind": "walk",
-        "edgeIndex": 117
+        "kind": "walk"
       }
     ],
     "floor-2-hall-31": [
       {
         "to": "floor-2-hall-32",
-        "kind": "walk",
-        "edgeIndex": 118
+        "kind": "walk"
       }
     ],
     "floor-2-hall-32": [
       {
         "to": "floor-2-hall-36",
-        "kind": "walk",
-        "edgeIndex": 119
+        "kind": "walk"
       }
     ],
     "floor-2-hall-36": [
       {
         "to": "floor-2-hall-37",
-        "kind": "walk",
-        "edgeIndex": 120
+        "kind": "walk"
       }
     ],
     "floor-2-hall-37": [
       {
         "to": "floor-2-hall-13",
-        "kind": "walk",
-        "edgeIndex": 121
+        "kind": "walk"
       }
     ],
     "floor-2-hall-13": [
       {
         "to": "floor-2-hall-38",
-        "kind": "walk",
-        "edgeIndex": 122
+        "kind": "walk"
       },
       {
         "to": "floor-2-hall-28",
-        "kind": "walk",
-        "edgeIndex": 126
+        "kind": "walk"
       }
     ],
     "floor-2-hall-38": [
       {
         "to": "floor-2-hall-33",
-        "kind": "walk",
-        "edgeIndex": 123
+        "kind": "walk"
       }
     ],
     "floor-2-hall-33": [
       {
         "to": "floor-2-hall-34",
-        "kind": "walk",
-        "edgeIndex": 124
+        "kind": "walk"
       }
     ],
     "floor-2-hall-34": [
       {
         "to": "floor-2-hall-14",
-        "kind": "walk",
-        "edgeIndex": 125
+        "kind": "walk"
       }
     ],
     "floor-2-hall-28": [
       {
         "to": "floor-2-hall-15",
-        "kind": "walk",
-        "edgeIndex": 127
+        "kind": "walk"
       }
     ],
     "floor-2-hall-15": [
       {
         "to": "floor-2-hall-26",
-        "kind": "walk",
-        "edgeIndex": 128
+        "kind": "walk"
       }
     ],
     "floor-2-hall-26": [
       {
         "to": "floor-2-hall-25",
-        "kind": "walk",
-        "edgeIndex": 129
+        "kind": "walk"
       }
     ],
     "floor-2-hall-25": [
       {
         "to": "floor-2-hall-27",
-        "kind": "walk",
-        "edgeIndex": 130
+        "kind": "walk"
       }
     ],
     "floor-2-hall-27": [
       {
         "to": "floor-2-hall-6",
-        "kind": "walk",
-        "edgeIndex": 131
+        "kind": "walk"
       }
     ],
     "floor-3-door-300": [
       {
         "to": "floor-3-hall-14",
-        "kind": "door",
-        "edgeIndex": 132
+        "kind": "door"
       }
     ],
     "floor-3-door-320": [
       {
         "to": "floor-3-hall-5",
-        "kind": "door",
-        "edgeIndex": 133
+        "kind": "door"
       }
     ],
     "floor-3-door-340": [
       {
         "to": "floor-3-hall-16",
-        "kind": "door",
-        "edgeIndex": 134
+        "kind": "door"
       }
     ],
     "floor-3-hall-16": [
       {
         "to": "floor-3-hall-15",
-        "kind": "walk",
-        "edgeIndex": 135
+        "kind": "walk"
       }
     ],
     "floor-3-door-341": [
       {
         "to": "floor-3-hall-17",
-        "kind": "door",
-        "edgeIndex": 136
+        "kind": "door"
       }
     ],
     "floor-3-door-343": [
       {
         "to": "floor-3-hall-18",
-        "kind": "door",
-        "edgeIndex": 137
+        "kind": "door"
       }
     ],
     "floor-3-door-344": [
       {
         "to": "floor-3-hall-19",
-        "kind": "door",
-        "edgeIndex": 138
+        "kind": "door"
       }
     ],
     "floor-3-door-347": [
       {
         "to": "floor-3-hall-20",
-        "kind": "door",
-        "edgeIndex": 139
+        "kind": "door"
       }
     ],
     "floor-3-door-348": [
       {
         "to": "floor-3-hall-21",
-        "kind": "door",
-        "edgeIndex": 140
+        "kind": "door"
       }
     ],
     "floor-3-door-349": [
       {
         "to": "floor-3-hall-22",
-        "kind": "door",
-        "edgeIndex": 141
+        "kind": "door"
       }
     ],
     "floor-3-door-351": [
       {
         "to": "floor-3-hall-16",
-        "kind": "door",
-        "edgeIndex": 142
+        "kind": "door"
       }
     ],
     "floor-3-door-352": [
       {
         "to": "floor-3-hall-23",
-        "kind": "door",
-        "edgeIndex": 143
+        "kind": "door"
       }
     ],
     "floor-3-door-353": [
       {
         "to": "floor-3-hall-24",
-        "kind": "door",
-        "edgeIndex": 144
+        "kind": "door"
       }
     ],
     "floor-3-door-354": [
       {
         "to": "floor-3-hall-25",
-        "kind": "door",
-        "edgeIndex": 145
+        "kind": "door"
       }
     ],
     "floor-3-door-355": [
       {
         "to": "floor-3-hall-26",
-        "kind": "door",
-        "edgeIndex": 146
+        "kind": "door"
       }
     ],
     "floor-3-door-360": [
       {
         "to": "floor-3-hall-10",
-        "kind": "door",
-        "edgeIndex": 147
+        "kind": "door"
       }
     ],
     "floor-3-door-361": [
       {
         "to": "floor-3-hall-27",
-        "kind": "door",
-        "edgeIndex": 148
+        "kind": "door"
       }
     ],
     "floor-3-door-362": [
       {
         "to": "floor-3-hall-28",
-        "kind": "door",
-        "edgeIndex": 149
+        "kind": "door"
       }
     ],
     "floor-3-door-363": [
       {
         "to": "floor-3-hall-23",
-        "kind": "door",
-        "edgeIndex": 150
+        "kind": "door"
       }
     ],
     "floor-3-door-364": [
       {
         "to": "floor-3-hall-29",
-        "kind": "door",
-        "edgeIndex": 151
+        "kind": "door"
       }
     ],
     "floor-3-door-365": [
       {
         "to": "floor-3-hall-26",
-        "kind": "door",
-        "edgeIndex": 152
+        "kind": "door"
       }
     ],
     "floor-3-door-366": [
       {
         "to": "floor-3-hall-9",
-        "kind": "door",
-        "edgeIndex": 153
+        "kind": "door"
       }
     ],
     "floor-3-door-371": [
       {
         "to": "floor-3-hall-30",
-        "kind": "door",
-        "edgeIndex": 154
+        "kind": "door"
       }
     ],
     "floor-3-door-372": [
       {
         "to": "floor-3-hall-31",
-        "kind": "door",
-        "edgeIndex": 155
+        "kind": "door"
       }
     ],
     "floor-3-door-373": [
       {
         "to": "floor-3-hall-32",
-        "kind": "door",
-        "edgeIndex": 156
+        "kind": "door"
       }
     ],
     "floor-3-door-376": [
       {
         "to": "floor-3-hall-33",
-        "kind": "door",
-        "edgeIndex": 157
+        "kind": "door"
       }
     ],
     "floor-3-door-377": [
       {
         "to": "floor-3-hall-34",
-        "kind": "door",
-        "edgeIndex": 158
+        "kind": "door"
       }
     ],
     "floor-3-door-378": [
       {
         "to": "floor-3-hall-12",
-        "kind": "door",
-        "edgeIndex": 159
+        "kind": "door"
       }
     ],
     "floor-3-door-381": [
       {
         "to": "floor-3-hall-35",
-        "kind": "door",
-        "edgeIndex": 160
+        "kind": "door"
       }
     ],
     "floor-3-door-382": [
       {
         "to": "floor-3-hall-30",
-        "kind": "door",
-        "edgeIndex": 161
+        "kind": "door"
       }
     ],
     "floor-3-door-383": [
       {
         "to": "floor-3-hall-36",
-        "kind": "door",
-        "edgeIndex": 162
+        "kind": "door"
       }
     ],
     "floor-3-door-384": [
       {
         "to": "floor-3-hall-37",
-        "kind": "door",
-        "edgeIndex": 163
+        "kind": "door"
       }
     ],
     "floor-3-door-385": [
       {
         "to": "floor-3-hall-38",
-        "kind": "door",
-        "edgeIndex": 164
+        "kind": "door"
       }
     ],
     "floor-3-door-386": [
       {
         "to": "floor-3-hall-33",
-        "kind": "door",
-        "edgeIndex": 165
+        "kind": "door"
       }
     ],
     "floor-3-door-387": [
       {
         "to": "floor-3-hall-34",
-        "kind": "door",
-        "edgeIndex": 166
+        "kind": "door"
       }
     ],
     "floor-3-door-388": [
       {
         "to": "floor-3-hall-12",
-        "kind": "door",
-        "edgeIndex": 167
+        "kind": "door"
       }
     ],
     "floor-3-door-311": [
       {
         "to": "floor-3-hall-40",
-        "kind": "door",
-        "edgeIndex": 168
+        "kind": "door"
       }
     ],
     "floor-3-hall-40": [
       {
         "to": "floor-3-hall-39",
-        "kind": "walk",
-        "edgeIndex": 169
+        "kind": "walk"
       }
     ],
     "floor-3-door-312": [
       {
         "to": "floor-3-hall-42",
-        "kind": "door",
-        "edgeIndex": 170
+        "kind": "door"
       }
     ],
     "floor-3-hall-42": [
       {
         "to": "floor-3-hall-41",
-        "kind": "walk",
-        "edgeIndex": 171
+        "kind": "walk"
       }
     ],
     "floor-3-door-315": [
       {
         "to": "floor-3-hall-43",
-        "kind": "door",
-        "edgeIndex": 172
+        "kind": "door"
       }
     ],
     "floor-3-door-316": [
       {
         "to": "floor-3-hall-39",
-        "kind": "door",
-        "edgeIndex": 173
+        "kind": "door"
       }
     ],
     "floor-3-door-317": [
       {
         "to": "floor-3-hall-44",
-        "kind": "door",
-        "edgeIndex": 174
+        "kind": "door"
       }
     ],
     "floor-3-door-332": [
       {
         "to": "floor-3-hall-45",
-        "kind": "door",
-        "edgeIndex": 175
+        "kind": "door"
       }
     ],
     "floor-3-stop-e1": [
       {
         "to": "floor-3-hall-4",
-        "kind": "door",
-        "edgeIndex": 176
+        "kind": "door"
       },
       {
         "to": "floor-4-stop-e1",
         "kind": "elevator",
-        "seconds": 8,
-        "timing": {
-          "basis": "estimated",
-          "reference": "Planning allowance per adjacent floor. Wait and door dwell are unmeasured."
-        },
-        "evidence": {
-          "geometry": {
-            "source": "user-confirmed",
-            "reference": "Serves all five floors."
-          }
-        },
-        "edgeIndex": 372
+        "seconds": 8
       }
     ],
     "floor-3-stop-e2": [
       {
         "to": "floor-3-hall-46",
-        "kind": "door",
-        "edgeIndex": 177
+        "kind": "door"
       },
       {
         "to": "floor-4-stop-e2",
         "kind": "elevator",
-        "seconds": 8,
-        "timing": {
-          "basis": "estimated",
-          "reference": "Planning allowance per adjacent floor. Wait and door dwell are unmeasured."
-        },
-        "evidence": {
-          "geometry": {
-            "source": "user-confirmed",
-            "reference": "Serves all five floors."
-          }
-        },
-        "edgeIndex": 376
+        "seconds": 8
       }
     ],
     "floor-3-stop-a": [
       {
         "to": "floor-3-hall-1",
-        "kind": "door",
-        "edgeIndex": 178
+        "kind": "door"
       },
       {
         "to": "floor-4-stop-a",
         "kind": "stairs",
-        "accessibility": "inaccessible",
-        "seconds": 25,
-        "timing": {
-          "basis": "estimated",
-          "reference": "Planning allowance per flight between floors. Travel time is unmeasured."
-        },
-        "evidence": {
-          "geometry": {
-            "source": "plan-inferred",
-            "reference": "Reviewed numbered plan registered to original blank plan"
-          },
-          "accessibility": {
-            "source": "plan-inferred",
-            "reference": "Stairs are not step-free."
-          }
-        },
-        "edgeIndex": 380
+        "seconds": 25
       }
     ],
     "floor-3-stop-b": [
       {
         "to": "floor-3-hall-7",
-        "kind": "door",
-        "edgeIndex": 179
+        "kind": "door"
       },
       {
         "to": "floor-4-stop-b",
         "kind": "stairs",
-        "accessibility": "inaccessible",
-        "seconds": 25,
-        "timing": {
-          "basis": "estimated",
-          "reference": "Planning allowance per flight between floors. Travel time is unmeasured."
-        },
-        "evidence": {
-          "geometry": {
-            "source": "plan-inferred",
-            "reference": "Reviewed numbered plan registered to original blank plan"
-          },
-          "accessibility": {
-            "source": "plan-inferred",
-            "reference": "Stairs are not step-free."
-          }
-        },
-        "edgeIndex": 384
+        "seconds": 25
       }
     ],
     "floor-3-door-340-opening-1": [
       {
         "to": "floor-3-hall-1",
-        "kind": "door",
-        "edgeIndex": 180
+        "kind": "door"
       }
     ],
     "floor-3-hall-1": [
       {
         "to": "floor-3-hall-17",
-        "kind": "walk",
-        "edgeIndex": 181
+        "kind": "walk"
       }
     ],
     "floor-3-hall-17": [
       {
         "to": "floor-3-hall-14",
-        "kind": "walk",
-        "edgeIndex": 182
+        "kind": "walk"
       }
     ],
     "floor-3-hall-14": [
       {
         "to": "floor-3-hall-2",
-        "kind": "walk",
-        "edgeIndex": 183
+        "kind": "walk"
       }
     ],
     "floor-3-hall-2": [
       {
         "to": "floor-3-hall-3",
-        "kind": "walk",
-        "edgeIndex": 184
+        "kind": "walk"
       }
     ],
     "floor-3-hall-3": [
       {
         "to": "floor-3-hall-46",
-        "kind": "walk",
-        "edgeIndex": 185
+        "kind": "walk"
       },
       {
         "to": "floor-3-hall-8",
-        "kind": "walk",
-        "edgeIndex": 195
+        "kind": "walk"
       }
     ],
     "floor-3-hall-46": [
       {
         "to": "floor-3-hall-4",
-        "kind": "walk",
-        "edgeIndex": 186
+        "kind": "walk"
       }
     ],
     "floor-3-hall-4": [
       {
         "to": "floor-3-hall-45",
-        "kind": "walk",
-        "edgeIndex": 187
+        "kind": "walk"
       },
       {
         "to": "floor-3-hall-44",
-        "kind": "walk",
-        "edgeIndex": 189
+        "kind": "walk"
       }
     ],
     "floor-3-hall-45": [
       {
         "to": "floor-3-hall-5",
-        "kind": "walk",
-        "edgeIndex": 188
+        "kind": "walk"
       }
     ],
     "floor-3-hall-44": [
       {
         "to": "floor-3-hall-6",
-        "kind": "walk",
-        "edgeIndex": 190
+        "kind": "walk"
       }
     ],
     "floor-3-hall-6": [
       {
         "to": "floor-3-hall-39",
-        "kind": "walk",
-        "edgeIndex": 191
+        "kind": "walk"
       }
     ],
     "floor-3-hall-39": [
       {
         "to": "floor-3-hall-41",
-        "kind": "walk",
-        "edgeIndex": 192
+        "kind": "walk"
       }
     ],
     "floor-3-hall-41": [
       {
         "to": "floor-3-hall-43",
-        "kind": "walk",
-        "edgeIndex": 193
+        "kind": "walk"
       }
     ],
     "floor-3-hall-43": [
       {
         "to": "floor-3-hall-7",
-        "kind": "walk",
-        "edgeIndex": 194
+        "kind": "walk"
       }
     ],
     "floor-3-hall-8": [
       {
         "to": "floor-3-hall-18",
-        "kind": "walk",
-        "edgeIndex": 196
+        "kind": "walk"
       }
     ],
     "floor-3-hall-18": [
       {
         "to": "floor-3-hall-19",
-        "kind": "walk",
-        "edgeIndex": 197
+        "kind": "walk"
       }
     ],
     "floor-3-hall-19": [
       {
         "to": "floor-3-hall-9",
-        "kind": "walk",
-        "edgeIndex": 198
+        "kind": "walk"
       }
     ],
     "floor-3-hall-9": [
       {
         "to": "floor-3-hall-26",
-        "kind": "walk",
-        "edgeIndex": 199
+        "kind": "walk"
       },
       {
         "to": "floor-3-hall-35",
-        "kind": "walk",
-        "edgeIndex": 208
+        "kind": "walk"
       }
     ],
     "floor-3-hall-26": [
       {
         "to": "floor-3-hall-25",
-        "kind": "walk",
-        "edgeIndex": 200
+        "kind": "walk"
       }
     ],
     "floor-3-hall-25": [
       {
         "to": "floor-3-hall-29",
-        "kind": "walk",
-        "edgeIndex": 201
+        "kind": "walk"
       }
     ],
     "floor-3-hall-29": [
       {
         "to": "floor-3-hall-24",
-        "kind": "walk",
-        "edgeIndex": 202
+        "kind": "walk"
       }
     ],
     "floor-3-hall-24": [
       {
         "to": "floor-3-hall-23",
-        "kind": "walk",
-        "edgeIndex": 203
+        "kind": "walk"
       }
     ],
     "floor-3-hall-23": [
       {
         "to": "floor-3-hall-28",
-        "kind": "walk",
-        "edgeIndex": 204
+        "kind": "walk"
       }
     ],
     "floor-3-hall-28": [
       {
         "to": "floor-3-hall-27",
-        "kind": "walk",
-        "edgeIndex": 205
+        "kind": "walk"
       }
     ],
     "floor-3-hall-27": [
       {
         "to": "floor-3-hall-15",
-        "kind": "walk",
-        "edgeIndex": 206
+        "kind": "walk"
       }
     ],
     "floor-3-hall-15": [
       {
         "to": "floor-3-hall-10",
-        "kind": "walk",
-        "edgeIndex": 207
+        "kind": "walk"
       }
     ],
     "floor-3-hall-35": [
       {
         "to": "floor-3-hall-30",
-        "kind": "walk",
-        "edgeIndex": 209
+        "kind": "walk"
       }
     ],
     "floor-3-hall-30": [
       {
         "to": "floor-3-hall-31",
-        "kind": "walk",
-        "edgeIndex": 210
+        "kind": "walk"
       }
     ],
     "floor-3-hall-31": [
       {
         "to": "floor-3-hall-32",
-        "kind": "walk",
-        "edgeIndex": 211
+        "kind": "walk"
       }
     ],
     "floor-3-hall-32": [
       {
         "to": "floor-3-hall-36",
-        "kind": "walk",
-        "edgeIndex": 212
+        "kind": "walk"
       }
     ],
     "floor-3-hall-36": [
       {
         "to": "floor-3-hall-37",
-        "kind": "walk",
-        "edgeIndex": 213
+        "kind": "walk"
       }
     ],
     "floor-3-hall-37": [
       {
         "to": "floor-3-hall-11",
-        "kind": "walk",
-        "edgeIndex": 214
+        "kind": "walk"
       }
     ],
     "floor-3-hall-11": [
       {
         "to": "floor-3-hall-38",
-        "kind": "walk",
-        "edgeIndex": 215
+        "kind": "walk"
       },
       {
         "to": "floor-3-hall-22",
-        "kind": "walk",
-        "edgeIndex": 219
+        "kind": "walk"
       }
     ],
     "floor-3-hall-38": [
       {
         "to": "floor-3-hall-33",
-        "kind": "walk",
-        "edgeIndex": 216
+        "kind": "walk"
       }
     ],
     "floor-3-hall-33": [
       {
         "to": "floor-3-hall-34",
-        "kind": "walk",
-        "edgeIndex": 217
+        "kind": "walk"
       }
     ],
     "floor-3-hall-34": [
       {
         "to": "floor-3-hall-12",
-        "kind": "walk",
-        "edgeIndex": 218
+        "kind": "walk"
       }
     ],
     "floor-3-hall-22": [
       {
         "to": "floor-3-hall-21",
-        "kind": "walk",
-        "edgeIndex": 220
+        "kind": "walk"
       }
     ],
     "floor-3-hall-21": [
       {
         "to": "floor-3-hall-13",
-        "kind": "walk",
-        "edgeIndex": 221
+        "kind": "walk"
       }
     ],
     "floor-3-hall-13": [
       {
         "to": "floor-3-hall-20",
-        "kind": "walk",
-        "edgeIndex": 222
+        "kind": "walk"
       }
     ],
     "floor-3-hall-20": [
       {
         "to": "floor-3-hall-5",
-        "kind": "walk",
-        "edgeIndex": 223
+        "kind": "walk"
       }
     ],
     "floor-4-door-400": [
       {
         "to": "floor-4-hall-2",
-        "kind": "door",
-        "edgeIndex": 224
+        "kind": "door"
       }
     ],
     "floor-4-door-405": [
       {
         "to": "floor-4-hall-13",
-        "kind": "door",
-        "edgeIndex": 225
+        "kind": "door"
       }
     ],
     "floor-4-door-420": [
       {
         "to": "floor-4-hall-14",
-        "kind": "door",
-        "edgeIndex": 226
+        "kind": "door"
       }
     ],
     "floor-4-door-435": [
       {
         "to": "floor-4-hall-15",
-        "kind": "door",
-        "edgeIndex": 227
+        "kind": "door"
       }
     ],
     "floor-4-hall-15": [
       {
         "to": "floor-4-hall-12",
-        "kind": "walk",
-        "edgeIndex": 228
+        "kind": "walk"
       }
     ],
     "floor-4-door-440": [
       {
         "to": "floor-4-hall-17",
-        "kind": "door",
-        "edgeIndex": 229
+        "kind": "door"
       }
     ],
     "floor-4-hall-17": [
       {
         "to": "floor-4-hall-16",
-        "kind": "walk",
-        "edgeIndex": 230
+        "kind": "walk"
       }
     ],
     "floor-4-door-441": [
       {
         "to": "floor-4-hall-18",
-        "kind": "door",
-        "edgeIndex": 231
+        "kind": "door"
       }
     ],
     "floor-4-door-442": [
       {
         "to": "floor-4-hall-19",
-        "kind": "door",
-        "edgeIndex": 232
+        "kind": "door"
       }
     ],
     "floor-4-door-443": [
       {
         "to": "floor-4-hall-20",
-        "kind": "door",
-        "edgeIndex": 233
+        "kind": "door"
       }
     ],
     "floor-4-door-444": [
       {
         "to": "floor-4-hall-21",
-        "kind": "door",
-        "edgeIndex": 234
+        "kind": "door"
       }
     ],
     "floor-4-door-451": [
       {
         "to": "floor-4-hall-17",
-        "kind": "door",
-        "edgeIndex": 235
+        "kind": "door"
       }
     ],
     "floor-4-door-452": [
       {
         "to": "floor-4-hall-22",
-        "kind": "door",
-        "edgeIndex": 236
+        "kind": "door"
       }
     ],
     "floor-4-door-453": [
       {
         "to": "floor-4-hall-23",
-        "kind": "door",
-        "edgeIndex": 237
+        "kind": "door"
       }
     ],
     "floor-4-door-454": [
       {
         "to": "floor-4-hall-24",
-        "kind": "door",
-        "edgeIndex": 238
+        "kind": "door"
       }
     ],
     "floor-4-door-455": [
       {
         "to": "floor-4-hall-25",
-        "kind": "door",
-        "edgeIndex": 239
+        "kind": "door"
       }
     ],
     "floor-4-door-456": [
       {
         "to": "floor-4-hall-26",
-        "kind": "door",
-        "edgeIndex": 240
+        "kind": "door"
       }
     ],
     "floor-4-door-460": [
       {
         "to": "floor-4-hall-11",
-        "kind": "door",
-        "edgeIndex": 241
+        "kind": "door"
       }
     ],
     "floor-4-door-461": [
       {
         "to": "floor-4-hall-27",
-        "kind": "door",
-        "edgeIndex": 242
+        "kind": "door"
       }
     ],
     "floor-4-door-462": [
       {
         "to": "floor-4-hall-28",
-        "kind": "door",
-        "edgeIndex": 243
+        "kind": "door"
       }
     ],
     "floor-4-door-463": [
       {
         "to": "floor-4-hall-22",
-        "kind": "door",
-        "edgeIndex": 244
+        "kind": "door"
       }
     ],
     "floor-4-door-464": [
       {
         "to": "floor-4-hall-24",
-        "kind": "door",
-        "edgeIndex": 245
+        "kind": "door"
       }
     ],
     "floor-4-door-465": [
       {
         "to": "floor-4-hall-25",
-        "kind": "door",
-        "edgeIndex": 246
+        "kind": "door"
       }
     ],
     "floor-4-door-466": [
       {
         "to": "floor-4-hall-29",
-        "kind": "door",
-        "edgeIndex": 247
+        "kind": "door"
       }
     ],
     "floor-4-door-471": [
       {
         "to": "floor-4-hall-30",
-        "kind": "door",
-        "edgeIndex": 248
+        "kind": "door"
       }
     ],
     "floor-4-door-472": [
       {
         "to": "floor-4-hall-31",
-        "kind": "door",
-        "edgeIndex": 249
+        "kind": "door"
       }
     ],
     "floor-4-door-481": [
       {
         "to": "floor-4-hall-32",
-        "kind": "door",
-        "edgeIndex": 250
+        "kind": "door"
       }
     ],
     "floor-4-door-482": [
       {
         "to": "floor-4-hall-33",
-        "kind": "door",
-        "edgeIndex": 251
+        "kind": "door"
       }
     ],
     "floor-4-door-483": [
       {
         "to": "floor-4-hall-34",
-        "kind": "door",
-        "edgeIndex": 252
+        "kind": "door"
       }
     ],
     "floor-4-door-484": [
       {
         "to": "floor-4-hall-35",
-        "kind": "door",
-        "edgeIndex": 253
+        "kind": "door"
       }
     ],
     "floor-4-door-432": [
       {
         "to": "floor-4-hall-36",
-        "kind": "door",
-        "edgeIndex": 254
+        "kind": "door"
       }
     ],
     "floor-4-door-411": [
       {
         "to": "floor-4-hall-37",
-        "kind": "door",
-        "edgeIndex": 255
+        "kind": "door"
       }
     ],
     "floor-4-hall-37": [
       {
         "to": "floor-4-hall-7",
-        "kind": "walk",
-        "edgeIndex": 256
+        "kind": "walk"
       }
     ],
     "floor-4-door-412": [
       {
         "to": "floor-4-hall-39",
-        "kind": "door",
-        "edgeIndex": 257
+        "kind": "door"
       }
     ],
     "floor-4-hall-39": [
       {
         "to": "floor-4-hall-38",
-        "kind": "walk",
-        "edgeIndex": 258
+        "kind": "walk"
       }
     ],
     "floor-4-door-415": [
       {
         "to": "floor-4-hall-40",
-        "kind": "door",
-        "edgeIndex": 259
+        "kind": "door"
       }
     ],
     "floor-4-door-416": [
       {
         "to": "floor-4-hall-7",
-        "kind": "door",
-        "edgeIndex": 260
+        "kind": "door"
       }
     ],
     "floor-4-door-417": [
       {
         "to": "floor-4-hall-41",
-        "kind": "door",
-        "edgeIndex": 261
+        "kind": "door"
       }
     ],
     "floor-4-stop-e1": [
       {
         "to": "floor-4-hall-4",
-        "kind": "door",
-        "edgeIndex": 262
+        "kind": "door"
       },
       {
         "to": "floor-5-stop-e1",
         "kind": "elevator",
-        "seconds": 8,
-        "timing": {
-          "basis": "estimated",
-          "reference": "Planning allowance per adjacent floor. Wait and door dwell are unmeasured."
-        },
-        "evidence": {
-          "geometry": {
-            "source": "user-confirmed",
-            "reference": "Serves all five floors."
-          }
-        },
-        "edgeIndex": 373
+        "seconds": 8
       }
     ],
     "floor-4-stop-e2": [
       {
         "to": "floor-4-hall-42",
-        "kind": "door",
-        "edgeIndex": 263
+        "kind": "door"
       },
       {
         "to": "floor-5-stop-e2",
         "kind": "elevator",
-        "seconds": 8,
-        "timing": {
-          "basis": "estimated",
-          "reference": "Planning allowance per adjacent floor. Wait and door dwell are unmeasured."
-        },
-        "evidence": {
-          "geometry": {
-            "source": "user-confirmed",
-            "reference": "Serves all five floors."
-          }
-        },
-        "edgeIndex": 377
+        "seconds": 8
       }
     ],
     "floor-4-stop-a": [
       {
         "to": "floor-4-hall-1",
-        "kind": "door",
-        "edgeIndex": 264
+        "kind": "door"
       },
       {
         "to": "floor-5-stop-a",
         "kind": "stairs",
-        "accessibility": "inaccessible",
-        "seconds": 25,
-        "timing": {
-          "basis": "estimated",
-          "reference": "Planning allowance per flight between floors. Travel time is unmeasured."
-        },
-        "evidence": {
-          "geometry": {
-            "source": "plan-inferred",
-            "reference": "Reviewed numbered plan registered to original blank plan"
-          },
-          "accessibility": {
-            "source": "plan-inferred",
-            "reference": "Stairs are not step-free."
-          }
-        },
-        "edgeIndex": 381
+        "seconds": 25
       }
     ],
     "floor-4-stop-b": [
       {
         "to": "floor-4-hall-8",
-        "kind": "door",
-        "edgeIndex": 265
+        "kind": "door"
       },
       {
         "to": "floor-5-stop-b",
         "kind": "stairs",
-        "accessibility": "inaccessible",
-        "seconds": 25,
-        "timing": {
-          "basis": "estimated",
-          "reference": "Planning allowance per flight between floors. Travel time is unmeasured."
-        },
-        "evidence": {
-          "geometry": {
-            "source": "plan-inferred",
-            "reference": "Reviewed numbered plan registered to original blank plan"
-          },
-          "accessibility": {
-            "source": "plan-inferred",
-            "reference": "Stairs are not step-free."
-          }
-        },
-        "edgeIndex": 385
+        "seconds": 25
       }
     ],
     "floor-4-door-440-opening-1": [
       {
         "to": "floor-4-hall-43",
-        "kind": "door",
-        "edgeIndex": 266
+        "kind": "door"
       }
     ],
     "floor-4-hall-1": [
       {
         "to": "floor-4-hall-43",
-        "kind": "walk",
-        "edgeIndex": 267
+        "kind": "walk"
       }
     ],
     "floor-4-hall-43": [
       {
         "to": "floor-4-hall-18",
-        "kind": "walk",
-        "edgeIndex": 268
+        "kind": "walk"
       }
     ],
     "floor-4-hall-18": [
       {
         "to": "floor-4-hall-2",
-        "kind": "walk",
-        "edgeIndex": 269
+        "kind": "walk"
       }
     ],
     "floor-4-hall-2": [
       {
         "to": "floor-4-hall-19",
-        "kind": "walk",
-        "edgeIndex": 270
+        "kind": "walk"
       }
     ],
     "floor-4-hall-19": [
       {
         "to": "floor-4-hall-3",
-        "kind": "walk",
-        "edgeIndex": 271
+        "kind": "walk"
       }
     ],
     "floor-4-hall-3": [
       {
         "to": "floor-4-hall-13",
-        "kind": "walk",
-        "edgeIndex": 272
+        "kind": "walk"
       },
       {
         "to": "floor-4-hall-20",
-        "kind": "walk",
-        "edgeIndex": 284
+        "kind": "walk"
       }
     ],
     "floor-4-hall-13": [
       {
         "to": "floor-4-hall-42",
-        "kind": "walk",
-        "edgeIndex": 273
+        "kind": "walk"
       }
     ],
     "floor-4-hall-42": [
       {
         "to": "floor-4-hall-4",
-        "kind": "walk",
-        "edgeIndex": 274
+        "kind": "walk"
       }
     ],
     "floor-4-hall-4": [
       {
         "to": "floor-4-hall-36",
-        "kind": "walk",
-        "edgeIndex": 275
+        "kind": "walk"
       },
       {
         "to": "floor-4-hall-41",
-        "kind": "walk",
-        "edgeIndex": 279
+        "kind": "walk"
       }
     ],
     "floor-4-hall-36": [
       {
         "to": "floor-4-hall-5",
-        "kind": "walk",
-        "edgeIndex": 276
+        "kind": "walk"
       }
     ],
     "floor-4-hall-5": [
       {
         "to": "floor-4-hall-14",
-        "kind": "walk",
-        "edgeIndex": 277
+        "kind": "walk"
       }
     ],
     "floor-4-hall-14": [
       {
         "to": "floor-4-hall-6",
-        "kind": "walk",
-        "edgeIndex": 278
+        "kind": "walk"
       }
     ],
     "floor-4-hall-41": [
       {
         "to": "floor-4-hall-7",
-        "kind": "walk",
-        "edgeIndex": 280
+        "kind": "walk"
       }
     ],
     "floor-4-hall-7": [
       {
         "to": "floor-4-hall-38",
-        "kind": "walk",
-        "edgeIndex": 281
+        "kind": "walk"
       }
     ],
     "floor-4-hall-38": [
       {
         "to": "floor-4-hall-40",
-        "kind": "walk",
-        "edgeIndex": 282
+        "kind": "walk"
       }
     ],
     "floor-4-hall-40": [
       {
         "to": "floor-4-hall-8",
-        "kind": "walk",
-        "edgeIndex": 283
+        "kind": "walk"
       }
     ],
     "floor-4-hall-20": [
       {
         "to": "floor-4-hall-21",
-        "kind": "walk",
-        "edgeIndex": 285
+        "kind": "walk"
       }
     ],
     "floor-4-hall-21": [
       {
         "to": "floor-4-hall-9",
-        "kind": "walk",
-        "edgeIndex": 286
+        "kind": "walk"
       }
     ],
     "floor-4-hall-9": [
       {
         "to": "floor-4-hall-10",
-        "kind": "walk",
-        "edgeIndex": 287
+        "kind": "walk"
       }
     ],
     "floor-4-hall-10": [
       {
         "to": "floor-4-hall-26",
-        "kind": "walk",
-        "edgeIndex": 288
+        "kind": "walk"
       },
       {
         "to": "floor-4-hall-29",
-        "kind": "walk",
-        "edgeIndex": 297
+        "kind": "walk"
       }
     ],
     "floor-4-hall-26": [
       {
         "to": "floor-4-hall-25",
-        "kind": "walk",
-        "edgeIndex": 289
+        "kind": "walk"
       }
     ],
     "floor-4-hall-25": [
       {
         "to": "floor-4-hall-24",
-        "kind": "walk",
-        "edgeIndex": 290
+        "kind": "walk"
       }
     ],
     "floor-4-hall-24": [
       {
         "to": "floor-4-hall-23",
-        "kind": "walk",
-        "edgeIndex": 291
+        "kind": "walk"
       }
     ],
     "floor-4-hall-23": [
       {
         "to": "floor-4-hall-22",
-        "kind": "walk",
-        "edgeIndex": 292
+        "kind": "walk"
       }
     ],
     "floor-4-hall-22": [
       {
         "to": "floor-4-hall-28",
-        "kind": "walk",
-        "edgeIndex": 293
+        "kind": "walk"
       }
     ],
     "floor-4-hall-28": [
       {
         "to": "floor-4-hall-27",
-        "kind": "walk",
-        "edgeIndex": 294
+        "kind": "walk"
       }
     ],
     "floor-4-hall-27": [
       {
         "to": "floor-4-hall-16",
-        "kind": "walk",
-        "edgeIndex": 295
+        "kind": "walk"
       }
     ],
     "floor-4-hall-16": [
       {
         "to": "floor-4-hall-11",
-        "kind": "walk",
-        "edgeIndex": 296
+        "kind": "walk"
       }
     ],
     "floor-4-hall-29": [
       {
         "to": "floor-4-hall-32",
-        "kind": "walk",
-        "edgeIndex": 298
+        "kind": "walk"
       }
     ],
     "floor-4-hall-32": [
       {
         "to": "floor-4-hall-30",
-        "kind": "walk",
-        "edgeIndex": 299
+        "kind": "walk"
       }
     ],
     "floor-4-hall-30": [
       {
         "to": "floor-4-hall-33",
-        "kind": "walk",
-        "edgeIndex": 300
+        "kind": "walk"
       }
     ],
     "floor-4-hall-33": [
       {
         "to": "floor-4-hall-31",
-        "kind": "walk",
-        "edgeIndex": 301
+        "kind": "walk"
       }
     ],
     "floor-4-hall-31": [
       {
         "to": "floor-4-hall-34",
-        "kind": "walk",
-        "edgeIndex": 302
+        "kind": "walk"
       }
     ],
     "floor-4-hall-34": [
       {
         "to": "floor-4-hall-35",
-        "kind": "walk",
-        "edgeIndex": 303
+        "kind": "walk"
       }
     ],
     "floor-4-hall-35": [
       {
         "to": "floor-4-hall-12",
-        "kind": "walk",
-        "edgeIndex": 304
+        "kind": "walk"
       }
     ],
     "floor-4-hall-12": [],
     "floor-5-door-500": [
       {
         "to": "floor-5-hall-2",
-        "kind": "door",
-        "edgeIndex": 306
+        "kind": "door"
       }
     ],
     "floor-5-door-505": [
       {
         "to": "floor-5-hall-14",
-        "kind": "door",
-        "edgeIndex": 307
+        "kind": "door"
       }
     ],
     "floor-5-door-520": [
       {
         "to": "floor-5-hall-15",
-        "kind": "door",
-        "edgeIndex": 308
+        "kind": "door"
       }
     ],
     "floor-5-door-544": [
       {
         "to": "floor-5-hall-13",
-        "kind": "door",
-        "edgeIndex": 309
+        "kind": "door"
       },
       {
         "to": "floor-5-hall-22",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-5-room-542",
-          "floor-5-room-540",
-          "floor-5-room-545",
-          "floor-5-room-544a",
-          "floor-5-room-544b",
-          "floor-5-room-544c"
-        ],
-        "edgeIndex": 332
+        "kind": "door"
       },
       {
         "to": "floor-5-hall-24",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-5-room-542",
-          "floor-5-room-540",
-          "floor-5-room-545",
-          "floor-5-room-544a",
-          "floor-5-room-544b",
-          "floor-5-room-544c"
-        ],
-        "edgeIndex": 336
+        "kind": "door"
       }
     ],
     "floor-5-door-546": [
       {
         "to": "floor-5-hall-8",
-        "kind": "door",
-        "edgeIndex": 310
+        "kind": "door"
       },
       {
         "to": "floor-5-hall-27",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-5-room-547",
-          "floor-5-room-548",
-          "floor-5-room-551",
-          "floor-5-room-552",
-          "floor-5-room-553"
-        ],
-        "edgeIndex": 337
+        "kind": "door"
       }
     ],
     "floor-5-door-532": [
       {
         "to": "floor-5-hall-16",
-        "kind": "door",
-        "edgeIndex": 311
+        "kind": "door"
       }
     ],
     "floor-5-door-511": [
       {
         "to": "floor-5-hall-18",
-        "kind": "door",
-        "edgeIndex": 312
+        "kind": "door"
       }
     ],
     "floor-5-hall-18": [
       {
         "to": "floor-5-hall-17",
-        "kind": "walk",
-        "edgeIndex": 313
+        "kind": "walk"
       }
     ],
     "floor-5-door-512": [
       {
         "to": "floor-5-hall-20",
-        "kind": "door",
-        "edgeIndex": 314
+        "kind": "door"
       }
     ],
     "floor-5-hall-20": [
       {
         "to": "floor-5-hall-19",
-        "kind": "walk",
-        "edgeIndex": 315
+        "kind": "walk"
       }
     ],
     "floor-5-door-515": [
       {
         "to": "floor-5-hall-19",
-        "kind": "door",
-        "edgeIndex": 316
+        "kind": "door"
       }
     ],
     "floor-5-door-516": [
       {
         "to": "floor-5-hall-17",
-        "kind": "door",
-        "edgeIndex": 317
+        "kind": "door"
       }
     ],
     "floor-5-door-517": [
       {
         "to": "floor-5-hall-21",
-        "kind": "door",
-        "edgeIndex": 318
+        "kind": "door"
       }
     ],
     "floor-5-door-542": [
       {
         "to": "floor-5-hall-23",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-5-room-542",
-          "floor-5-room-540"
-        ],
-        "edgeIndex": 319
+        "kind": "door"
       },
       {
         "to": "floor-5-hall-33",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-5-room-540"
-        ],
-        "edgeIndex": 329
+        "kind": "door"
       }
     ],
     "floor-5-door-545": [
       {
         "to": "floor-5-hall-24",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-5-room-545"
-        ],
-        "edgeIndex": 320
+        "kind": "door"
       }
     ],
     "floor-5-door-544a": [
       {
         "to": "floor-5-hall-23",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-5-room-544a"
-        ],
-        "edgeIndex": 321
+        "kind": "door"
       }
     ],
     "floor-5-door-544b": [
       {
         "to": "floor-5-hall-25",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-5-room-544b"
-        ],
-        "edgeIndex": 322
+        "kind": "door"
       }
     ],
     "floor-5-door-544c": [
       {
         "to": "floor-5-hall-26",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-5-room-544c"
-        ],
-        "edgeIndex": 323
+        "kind": "door"
       }
     ],
     "floor-5-door-547": [
       {
         "to": "floor-5-hall-31",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-5-room-547"
-        ],
-        "edgeIndex": 324
+        "kind": "door"
       }
     ],
     "floor-5-door-548": [
       {
         "to": "floor-5-hall-32",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-5-room-548"
-        ],
-        "edgeIndex": 325
+        "kind": "door"
       }
     ],
     "floor-5-door-551": [
       {
         "to": "floor-5-hall-27",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-5-room-551"
-        ],
-        "edgeIndex": 326
+        "kind": "door"
       }
     ],
     "floor-5-door-552": [
       {
         "to": "floor-5-hall-29",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-5-room-552"
-        ],
-        "edgeIndex": 327
+        "kind": "door"
       }
     ],
     "floor-5-door-553": [
       {
         "to": "floor-5-hall-30",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-5-room-553"
-        ],
-        "edgeIndex": 328
+        "kind": "door"
       }
     ],
     "floor-5-hall-33": [
       {
         "to": "floor-5-hall-34",
-        "kind": "walk",
-        "destinationRooms": [
-          "floor-5-room-540"
-        ],
-        "edgeIndex": 330
+        "kind": "walk"
       }
     ],
     "floor-5-hall-34": [
       {
         "to": "floor-5-door-540",
-        "kind": "door",
-        "destinationRooms": [
-          "floor-5-room-540"
-        ],
-        "edgeIndex": 331
+        "kind": "door"
       }
     ],
     "floor-5-hall-22": [
       {
         "to": "floor-5-hall-26",
-        "kind": "walk",
-        "destinationRooms": [
-          "floor-5-room-542",
-          "floor-5-room-540",
-          "floor-5-room-545",
-          "floor-5-room-544a",
-          "floor-5-room-544b",
-          "floor-5-room-544c"
-        ],
-        "edgeIndex": 333
+        "kind": "walk"
       }
     ],
     "floor-5-hall-26": [
       {
         "to": "floor-5-hall-25",
-        "kind": "walk",
-        "destinationRooms": [
-          "floor-5-room-542",
-          "floor-5-room-540",
-          "floor-5-room-545",
-          "floor-5-room-544a",
-          "floor-5-room-544b",
-          "floor-5-room-544c"
-        ],
-        "edgeIndex": 334
+        "kind": "walk"
       }
     ],
     "floor-5-hall-25": [
       {
         "to": "floor-5-hall-23",
-        "kind": "walk",
-        "destinationRooms": [
-          "floor-5-room-542",
-          "floor-5-room-540",
-          "floor-5-room-545",
-          "floor-5-room-544a",
-          "floor-5-room-544b",
-          "floor-5-room-544c"
-        ],
-        "edgeIndex": 335
+        "kind": "walk"
       }
     ],
     "floor-5-hall-27": [
       {
         "to": "floor-5-hall-28",
-        "kind": "walk",
-        "destinationRooms": [
-          "floor-5-room-547",
-          "floor-5-room-548",
-          "floor-5-room-551",
-          "floor-5-room-552",
-          "floor-5-room-553"
-        ],
-        "edgeIndex": 338
+        "kind": "walk"
       }
     ],
     "floor-5-hall-28": [
       {
         "to": "floor-5-hall-29",
-        "kind": "walk",
-        "destinationRooms": [
-          "floor-5-room-547",
-          "floor-5-room-548",
-          "floor-5-room-551",
-          "floor-5-room-552",
-          "floor-5-room-553"
-        ],
-        "edgeIndex": 339
+        "kind": "walk"
       },
       {
         "to": "floor-5-hall-32",
-        "kind": "walk",
-        "destinationRooms": [
-          "floor-5-room-547",
-          "floor-5-room-548",
-          "floor-5-room-551",
-          "floor-5-room-552",
-          "floor-5-room-553"
-        ],
-        "edgeIndex": 341
+        "kind": "walk"
       }
     ],
     "floor-5-hall-29": [
       {
         "to": "floor-5-hall-30",
-        "kind": "walk",
-        "destinationRooms": [
-          "floor-5-room-547",
-          "floor-5-room-548",
-          "floor-5-room-551",
-          "floor-5-room-552",
-          "floor-5-room-553"
-        ],
-        "edgeIndex": 340
+        "kind": "walk"
       }
     ],
     "floor-5-hall-32": [
       {
         "to": "floor-5-hall-31",
-        "kind": "walk",
-        "destinationRooms": [
-          "floor-5-room-547",
-          "floor-5-room-548",
-          "floor-5-room-551",
-          "floor-5-room-552",
-          "floor-5-room-553"
-        ],
-        "edgeIndex": 342
+        "kind": "walk"
       }
     ],
     "floor-5-stop-e1": [
       {
         "to": "floor-5-hall-35",
-        "kind": "door",
-        "edgeIndex": 343
+        "kind": "door"
       }
     ],
     "floor-5-stop-e2": [
       {
         "to": "floor-5-hall-36",
-        "kind": "door",
-        "edgeIndex": 344
+        "kind": "door"
       }
     ],
     "floor-5-stop-a": [
       {
         "to": "floor-5-hall-1",
-        "kind": "door",
-        "edgeIndex": 345
+        "kind": "door"
       }
     ],
     "floor-5-stop-b": [
       {
         "to": "floor-5-hall-12",
-        "kind": "door",
-        "edgeIndex": 346
+        "kind": "door"
       }
     ],
     "unity-hall-entrance-floor-5": [
       {
         "to": "floor-5-hall-37",
-        "kind": "door",
-        "entranceConnection": "unity-hall-entrance-floor-5",
-        "edgeIndex": 347
+        "kind": "door"
       }
     ],
     "floor-5-hall-37": [
       {
         "to": "floor-5-hall-10",
-        "kind": "walk",
-        "entranceConnection": "unity-hall-entrance-floor-5",
-        "edgeIndex": 348
+        "kind": "walk"
       }
     ],
     "floor-5-door-540-opening-1": [
       {
         "to": "floor-5-hall-1",
-        "kind": "door",
-        "edgeIndex": 349
+        "kind": "door"
       }
     ],
     "floor-5-hall-1": [
       {
         "to": "floor-5-hall-2",
-        "kind": "walk",
-        "edgeIndex": 350
+        "kind": "walk"
       }
     ],
     "floor-5-hall-2": [
       {
         "to": "floor-5-hall-14",
-        "kind": "walk",
-        "edgeIndex": 351
+        "kind": "walk"
       }
     ],
     "floor-5-hall-14": [
       {
         "to": "floor-5-hall-3",
-        "kind": "walk",
-        "edgeIndex": 352
+        "kind": "walk"
       }
     ],
     "floor-5-hall-3": [
       {
         "to": "floor-5-hall-36",
-        "kind": "walk",
-        "edgeIndex": 353
+        "kind": "walk"
       }
     ],
     "floor-5-hall-36": [
       {
         "to": "floor-5-hall-35",
-        "kind": "walk",
-        "edgeIndex": 354
+        "kind": "walk"
       }
     ],
     "floor-5-hall-35": [
       {
         "to": "floor-5-hall-4",
-        "kind": "walk",
-        "edgeIndex": 355
+        "kind": "walk"
       }
     ],
     "floor-5-hall-4": [
       {
         "to": "floor-5-hall-16",
-        "kind": "walk",
-        "edgeIndex": 356
+        "kind": "walk"
       },
       {
         "to": "floor-5-hall-21",
-        "kind": "walk",
-        "edgeIndex": 364
+        "kind": "walk"
       }
     ],
     "floor-5-hall-16": [
       {
         "to": "floor-5-hall-5",
-        "kind": "walk",
-        "edgeIndex": 357
+        "kind": "walk"
       }
     ],
     "floor-5-hall-5": [
       {
         "to": "floor-5-hall-6",
-        "kind": "walk",
-        "edgeIndex": 358
+        "kind": "walk"
       },
       {
         "to": "floor-5-hall-13",
-        "kind": "walk",
-        "edgeIndex": 369
+        "kind": "walk"
       }
     ],
     "floor-5-hall-6": [
       {
         "to": "floor-5-hall-15",
-        "kind": "walk",
-        "edgeIndex": 359
+        "kind": "walk"
       }
     ],
     "floor-5-hall-15": [
       {
         "to": "floor-5-hall-7",
-        "kind": "walk",
-        "edgeIndex": 360
+        "kind": "walk"
       }
     ],
     "floor-5-hall-7": [
       {
         "to": "floor-5-hall-8",
-        "kind": "walk",
-        "edgeIndex": 361
+        "kind": "walk"
       }
     ],
     "floor-5-hall-8": [
       {
         "to": "floor-5-hall-9",
-        "kind": "walk",
-        "edgeIndex": 362
+        "kind": "walk"
       }
     ],
     "floor-5-hall-9": [
       {
         "to": "floor-5-hall-10",
-        "kind": "walk",
-        "edgeIndex": 363
+        "kind": "walk"
       }
     ],
     "floor-5-hall-21": [
       {
         "to": "floor-5-hall-11",
-        "kind": "walk",
-        "edgeIndex": 365
+        "kind": "walk"
       }
     ],
     "floor-5-hall-11": [
       {
         "to": "floor-5-hall-17",
-        "kind": "walk",
-        "edgeIndex": 366
+        "kind": "walk"
       }
     ],
     "floor-5-hall-17": [
       {
         "to": "floor-5-hall-19",
-        "kind": "walk",
-        "edgeIndex": 367
+        "kind": "walk"
       }
     ],
     "floor-5-hall-19": [
       {
         "to": "floor-5-hall-12",
-        "kind": "walk",
-        "edgeIndex": 368
+        "kind": "walk"
       }
     ],
     "floor-4-door-446": [
       {
         "to": "floor-4-hall-9",
-        "kind": "walk",
-        "edgeIndex": 386
+        "kind": "walk"
       }
     ],
     "floor-5-node-1": [
       {
         "to": "floor-5-stop-c",
-        "kind": "walk",
-        "edgeIndex": 387
+        "kind": "walk"
       },
       {
         "to": "floor-5-hall-7",
-        "kind": "walk",
-        "edgeIndex": 388
+        "kind": "walk"
       },
       {
         "to": "floor-5-hall-8",
-        "kind": "walk",
-        "edgeIndex": 389
+        "kind": "walk"
       }
     ],
     "floor-5-stop-c": [
       {
         "to": "floor-4-stop-c",
-        "kind": "stairs",
-        "edgeIndex": 390
+        "kind": "stairs"
       }
     ],
     "floor-4-node-1": [
       {
         "to": "floor-4-hall-5",
-        "kind": "walk",
-        "edgeIndex": 392
+        "kind": "walk"
       },
       {
         "to": "floor-4-hall-12",
-        "kind": "walk",
-        "edgeIndex": 394
+        "kind": "walk"
       }
     ],
     "floor-4-stop-c": [
       {
         "to": "floor-4-node-1",
-        "kind": "walk",
-        "edgeIndex": 393
+        "kind": "walk"
       }
     ]
   },
