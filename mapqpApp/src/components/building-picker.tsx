@@ -337,7 +337,7 @@ export default React.memo(function BuildingPicker({
       const generation = voiceSession.current.generation;
       void configureRoutingPreferences({ [routingCommand.preference]: routingCommand.enabled })
         .then(() => {
-          reportVoice(`${labels[routingCommand.preference]} turned ${routingCommand.enabled ? "on" : "off"}. Changes apply when you start a new route.`, generation);
+          reportVoice(`${labels[routingCommand.preference]} turned ${routingCommand.enabled ? "on" : "off"}.`, generation);
         })
         .catch(() => {
           reportVoice("Could not save the routing preference. Please try again.", generation);

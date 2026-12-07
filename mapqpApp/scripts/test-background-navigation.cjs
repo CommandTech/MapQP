@@ -88,6 +88,17 @@ function harness({ platform = 'android', foreground = false, nativeAvailable = t
   };
 }
 
+test('resync preserves the reached entrance for the same hybrid journey', async () => {
+  const h = harness();
+  h.route.navigationId = 'hybrid';
+  h.route.indoor = { entryPointIndex: 1, buildingName: 'Unity Hall', entryFloorId: '1', destinationFloorId: '2' };
+  await h.api.syncBackgroundNavigation({ ...h.route, indoorEntryReached: true });
+  await h.api.syncBackgroundNavigation({ ...h.route, indoorEntryReached: false });
+  assert.equal(JSON.parse(h.saved).indoorEntryReached, true);
+  await h.api.syncBackgroundNavigation({ ...h.route, navigationId: 'new-route', indoorEntryReached: false });
+  assert.equal(JSON.parse(h.saved).indoorEntryReached, false);
+});
+
 test('battery saver stops background GPS, clears notifications and ignores subsequent fixes', async () => {
   const h = harness();
   await h.api.syncBackgroundNavigation(h.route);

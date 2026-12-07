@@ -108,7 +108,7 @@ export function generateDirections(geometry: [number, number][], navigationPath:
 export function generateRouteDirections(
   geometry: [number, number][],
   navigationPath: NavigationPoint[],
-  indoor?: { entryPointIndex: number; directions: DirectionStep[] },
+  indoor?: { entryPointIndex: number; directions: DirectionStep[]; requiresEntry?: boolean },
 ): DirectionStep[] {
   if (!indoor) return generateDirections(geometry, navigationPath);
   const entryIndex = indoor.entryPointIndex;
@@ -119,7 +119,20 @@ export function generateRouteDirections(
   const steps = generateDirections(
     geometry.slice(0, entryIndex + 1), navigationPath.slice(0, outdoorNavigationCount),
   ).filter((step) => step.instruction !== "Arrive at destination");
-  steps.push(...indoor.directions);
+  if (indoor.requiresEntry !== false) {
+    // Maneuvers at the entrance share a progress index. Combining them keeps
+    // the first indoor instruction from being skipped when progress advances.
+    const entryDirections = indoor.directions.filter((step) => step.pointIndex === entryIndex);
+    const followOn = entryDirections.map(({ instruction }) =>
+      instruction.charAt(0).toLowerCase() + instruction.slice(1));
+    steps.push({
+      instruction: ["Enter the building", ...followOn].join(", then "),
+      pointIndex: entryIndex,
+    });
+    steps.push(...indoor.directions.filter((step) => step.pointIndex !== entryIndex));
+  } else {
+    steps.push(...indoor.directions);
+  }
   steps.push({ instruction: "Arrive at destination", pointIndex: geometry.length - 1 });
   return steps.sort((first, second) => first.pointIndex - second.pointIndex);
 }

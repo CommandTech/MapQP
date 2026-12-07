@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getMotionHeading, getRoutingGraphSnapshot, initRoutingGraph, routeBetween } from "./routing";
 import { generateDirections, formatDirectionInstruction } from "./navigation-directions";
-import { getBackgroundGuidance, type BackgroundRoute, type MotionFix } from "./background-guidance";
+import { getBackgroundGuidance, isAtIndoorEntrance, type BackgroundRoute, type MotionFix } from "./background-guidance";
 
 const GRAPH_KEY = "mapqp-background-routing-graph-v1";
 
@@ -15,11 +15,16 @@ export async function updateBackgroundRoute(route: BackgroundRoute,
   const travelHeading = getMotionHeading(fix, route.motionFix);
   if ((fix.accuracy ?? Infinity) <= 20 && (!route.motionFix ||
       fix.timestamp - route.motionFix.timestamp > 30000 || travelHeading !== undefined)) route.motionFix = fix;
+  if (route.indoor && (fix.accuracy ?? Infinity) <= 20 &&
+      isAtIndoorEntrance(route, fix.latitude, fix.longitude)) route.indoorEntryReached = true;
   if (getBackgroundGuidance(route, fix.latitude, fix.longitude).key !== "off-route") {
     route.offRouteSamples = 0;
     route.rerouteFailed = false;
     return route;
   }
+  // A headless reroute only knows the campus graph. Replacing this route
+  // would discard the indoor leg and its floor-aware directions.
+  if (route.indoor) return route;
   // Require two distinct, precise off-route fixes; noisy GPS must not reroute.
   if ((fix.accuracy ?? Infinity) > 20 || fix.timestamp <= (route.lastOffRouteFix ?? 0)) return route;
   route.lastOffRouteFix = fix.timestamp;

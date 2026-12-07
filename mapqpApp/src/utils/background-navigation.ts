@@ -114,6 +114,9 @@ export function syncBackgroundNavigation(route: BackgroundRoute, batterySaverEna
     if (!await TaskManager.isAvailableAsync()) return;
     const previous = await AsyncStorage.getItem(KEY);
     const saved: BackgroundRoute | null = previous ? JSON.parse(previous) : null;
+    if (route.indoor && saved?.navigationId && saved.navigationId === route.navigationId && saved.indoorEntryReached) {
+      route.indoorEntryReached = true;
+    }
     // A focus change must not overwrite a headless reroute before the screen
     // has had a chance to adopt it.
     if (saved?.navigationId && saved.navigationId === route.navigationId &&

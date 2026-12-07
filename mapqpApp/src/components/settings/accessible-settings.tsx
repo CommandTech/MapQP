@@ -398,7 +398,7 @@ export function AccessibleSettings({ mapVersion, onBack, onHome, onDelete, onNav
       </Accordion>
       <Accordion title={SETTINGS_SECTION_TITLES.routing} icon={HEADER_ICONS.routing}>
           <BoldText style={s.label}>Route preferences</BoldText>
-          <BoldText size={17} weight="600" color={COLORS.secondary} style={s.note}>Applies when starting a new route.</BoldText>
+          <BoldText size={17} weight="600" color={COLORS.secondary} style={s.note}>Changes update your current route and future routes.</BoldText>
           <ToggleRow label="Avoid stairs" description="Avoid stairs." icon="stairs" value={settings.avoidStairs} disabled={disabled} onChange={(value) => saveRoute("avoidStairs", value)} /><Divider />
           <ToggleRow label="Avoid routes through buildings" description="Don?t use buildings as a way to reach another destination." icon="office-building" value={settings.avoidIndoorRoutes} disabled={disabled} onChange={(value) => saveRoute("avoidIndoorRoutes", value)} /><Divider />
           <ToggleRow label="Accessible road crossings only" description="Avoid crosswalks that don't have audible signals for visually impaired people." icon="walk" value={settings.avoidInaccessibleCrosswalks} disabled={disabled} onChange={(value) => saveRoute("avoidInaccessibleCrosswalks", value)} />

@@ -49,3 +49,31 @@ test('left and U-turn instructions select the corresponding arrow', () => {
     assert.equal(guidance({ ...route, steps: [{ instruction, pointIndex: 1 }] }, 42.0005, -71).maneuver, maneuver);
   }
 });
+
+test('hybrid guidance keeps the entrance step when an indoor floor overlaps the outdoor leg', () => {
+  const hybrid = {
+    ...route,
+    geometry: [[42, -71], [42.001, -71], [42.001, -70.999], [42.0005, -71]],
+    steps: [{ instruction: 'Enter Unity Hall', pointIndex: 1 },
+      { instruction: 'Turn right', pointIndex: 2 }, { instruction: 'Arrive at destination', pointIndex: 3 }],
+    indoor: { entryPointIndex: 1, buildingName: 'Unity Hall', entryFloorId: '1', destinationFloorId: '2' },
+  };
+  const beforeEntry = guidance(hybrid, 42.0005, -71);
+  assert.equal(beforeEntry.arrived, false);
+  assert.match(beforeEntry.body, /Enter Unity Hall/);
+  assert.match(guidance(hybrid, 42.0009, -71).body, /Enter Unity Hall/);
+  assert.match(guidance(hybrid, 42.00095, -71).body, /Turn right/);
+  const inside = guidance({ ...hybrid, indoorEntryReached: true }, 42.001, -70.9995);
+  assert.match(inside.body, /Turn right/);
+  const nearRoom = guidance({ ...hybrid, indoorEntryReached: true }, 42.0005, -71);
+  assert.equal(nearRoom.arrived, false);
+  assert.match(nearRoom.body, /check your floor/);
+  const sameFloor = guidance({ ...hybrid, indoorEntryReached: true,
+    indoor: { ...hybrid.indoor, destinationFloorId: '1' } }, 42.0005, -71);
+  assert.equal(sameFloor.arrived, true);
+});
+
+test('hybrid off-route guidance asks the user to reopen the app', () => {
+  const hybrid = { ...route, indoor: { entryPointIndex: 1, buildingName: 'Unity Hall', entryFloorId: '1', destinationFloorId: '2' } };
+  assert.match(guidance(hybrid, 42.005, -71).body, /Open the app/);
+});

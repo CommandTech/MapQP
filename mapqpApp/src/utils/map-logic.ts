@@ -14,7 +14,7 @@ import { useFocusEffect } from "expo-router";
 import { NavigationSpeech, initialSpeechStages, type StepSpeechStage } from "./navigation-speech";
 import { syncBackgroundNavigation, stopBackgroundNavigation, getSavedBackgroundRoute } from "./background-navigation";
 import { addNavigationExitListener, consumeNavigationExit } from "../../modules/navigation-notification";
-import { getIndoorRoomRoute, type IndoorRouteDescriptor } from "./indoor-routing";
+import { getIndoorRoomRoute, getIndoorRoomRouteFromFloor, type IndoorRouteDescriptor } from "./indoor-routing";
 
 export type Point = {
   latitude: number;
@@ -353,6 +353,15 @@ export function useMapNavigation(buildings: Building[]) {
   const [isAudioMuted, setIsAudioMuted] = useState(false);
   const [destinationBuilding, setDestinationBuilding] = useState("");
   const [route, setRoute] = useState<RoutePlan | null>(null);
+  const activeRouteRef = useRef(route);
+  activeRouteRef.current = route;
+  const indoorPositionRef = useRef<{ buildingId: string; roomId: string; floorId: string } | null>(null);
+  const onIndoorPositionChange = useCallback((active: boolean, floorId?: string) => {
+    const indoor = activeRouteRef.current?.indoor;
+    indoorPositionRef.current = active && indoor && floorId
+      ? { buildingId: indoor.buildingId, roomId: indoor.roomId, floorId }
+      : null;
+  }, []);
   const [routeDestinationBuilding, setRouteDestinationBuilding] = useState<string | null>(null);
   const [, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState("");
@@ -385,6 +394,7 @@ export function useMapNavigation(buildings: Building[]) {
   const isRouteCancelledRef = useRef(false);
   const offRouteCountRef = useRef(0);
   const motionFixRef = useRef<Coordinates | null>(null);
+  const latestLocationRef = useRef<Coordinates | null>(null);
   const motionHeadingRef = useRef<number | undefined>(undefined);
   const showRecenterRef = useRef(showRecenter);
   const {
@@ -423,6 +433,7 @@ export function useMapNavigation(buildings: Building[]) {
   useEffect(() => { routeGeometryRef.current = route?.geometry ?? null; }, [route]);
 
   const handleCancelRoute = useCallback(() => {
+    indoorPositionRef.current = null;
     surveyJourneyRef.current = null;
     surveyRouteJourneyRef.current = null;
     setSurveyVisible(false);
@@ -499,13 +510,17 @@ export function useMapNavigation(buildings: Building[]) {
     }, 50);
   }, []);
 
-  const planRoute = useCallback(async (currentCoords?: Coordinates, newRoute = false) => {
+  const planRoute = useCallback(async (currentCoords?: Coordinates, newRoute = false, settingsReroute = false) => {
     const targetBuilding = destinationBuildingRef.current;
     const requestId = ++routeRequestIdRef.current;
     const requestMode = navigationMode;
+    const requestedSettings = { ...routingPreferencesRef.current };
     const isCurrentRequest = () => requestId === routeRequestIdRef.current &&
       destinationBuildingRef.current === targetBuilding && !isRouteCancelledRef.current &&
-      routingPreferencesRef.current.navigationMode === requestMode;
+      routingPreferencesRef.current.navigationMode === requestMode &&
+      routingPreferencesRef.current.avoidStairs === requestedSettings.avoidStairs &&
+      routingPreferencesRef.current.avoidIndoorRoutes === requestedSettings.avoidIndoorRoutes &&
+      routingPreferencesRef.current.avoidInaccessibleCrosswalks === requestedSettings.avoidInaccessibleCrosswalks;
     setRouteError("");
     
     const selectedBuilding = buildings.find((building) => building.id === targetBuilding);
@@ -532,6 +547,21 @@ export function useMapNavigation(buildings: Building[]) {
         avoidInaccessibleCrosswalks,
       });
       const findCandidates = async (options: RoutingPreferences) => {
+        const indoorPosition = indoorPositionRef.current;
+        const previousIndoor = activeRouteRef.current?.indoor;
+        if (settingsReroute && indoorPosition && previousIndoor &&
+            indoorPosition.buildingId === selectedBuilding.indoorBuildingId &&
+            indoorPosition.roomId === selectedBuilding.indoorRoomId) {
+          try {
+            const indoor = getIndoorRoomRouteFromFloor(
+              indoorPosition.buildingId, indoorPosition.roomId, indoorPosition.floorId,
+              origin, options.avoidStairs, previousIndoor.entryNodeId,
+            );
+            return [{ ...indoor, origin }];
+          } catch {
+            return [];
+          }
+        }
         const entrances = selectedBuilding.entrances.filter(
           (entrance) => !options.avoidStairs || entrance.accessibility
         );
@@ -643,7 +673,17 @@ export function useMapNavigation(buildings: Building[]) {
       if (isCurrentRequest()) {
         // A failed new request must not leave an older route looking like its result.
         if (newRoute) handleCancelRoute();
-        autoRouteKeyRef.current = "";
+        else if (settingsReroute) {
+          indoorPositionRef.current = null;
+          routeGeometryRef.current = null;
+          setRoute(null);
+          setRouteDestinationBuilding(null);
+          setRouteSteps([]);
+          setCurrentRouteIndex(0);
+        }
+        // Do not silently retry a failed settings change as a fresh outdoor
+        // route on every location update, particularly after entering a building.
+        if (!settingsReroute) autoRouteKeyRef.current = "";
         setRouteError(routeRequestError instanceof Error ? routeRequestError.message : "The route could not be planned. Try again.");
       }
     } finally {
@@ -670,6 +710,26 @@ export function useMapNavigation(buildings: Building[]) {
   useEffect(() => { planRouteRef.current = planRoute; }, [planRoute]);
   useEffect(() => { currentRouteIndexRef.current = currentRouteIndex; }, [currentRouteIndex]);
 
+  const previousRouteSettingsRef = useRef({ avoidStairs, avoidIndoorRoutes, avoidInaccessibleCrosswalks });
+  useEffect(() => {
+    const previous = previousRouteSettingsRef.current;
+    previousRouteSettingsRef.current = { avoidStairs, avoidIndoorRoutes, avoidInaccessibleCrosswalks };
+    if (previous.avoidStairs === avoidStairs && previous.avoidIndoorRoutes === avoidIndoorRoutes &&
+        previous.avoidInaccessibleCrosswalks === avoidInaccessibleCrosswalks) return;
+    if (!destinationBuildingRef.current || !routePolicyRef.current || isRouteCancelledRef.current) return;
+
+    // Invalidate old work before dismissing its prompt, so its answer cannot
+    // cancel or overwrite the replacement route. A previously accepted
+    // relaxed policy applies only until the user changes a preference.
+    routeRequestIdRef.current += 1;
+    answerRouteAlternative(false);
+    routePolicyRef.current = null;
+    navigationSpeech.cancel();
+    void stopBackgroundNavigation().catch(error => console.warn("Unable to stop background navigation", error));
+    offRouteCountRef.current = 0;
+    void planRouteRef.current(latestLocationRef.current ?? undefined, false, true);
+  }, [avoidStairs, avoidIndoorRoutes, avoidInaccessibleCrosswalks, answerRouteAlternative, navigationSpeech]);
+
   useEffect(() => {
     let subscription: Location.LocationSubscription | null = null;
     let isMounted = true;
@@ -687,6 +747,7 @@ export function useMapNavigation(buildings: Building[]) {
         if (!isMounted) return;
         const processed = processAdvancedCoordinates({ ...location.coords, accuracy: location.coords.accuracy || 0, timestamp: location.timestamp } as Coordinates, kalmanStateRef);
         if (!processed) return;
+        latestLocationRef.current = processed;
         const motionFix = { ...location.coords, timestamp: location.timestamp } as Coordinates;
         motionHeadingRef.current = getMotionHeading(motionFix, motionFixRef.current);
         if (!motionFixRef.current || motionFix.timestamp - motionFixRef.current.timestamp > 30000 ||
@@ -800,10 +861,18 @@ export function useMapNavigation(buildings: Building[]) {
       void stopBackgroundNavigation().catch(error => console.warn("Unable to stop background navigation", error));
       return;
     }
-    if (!route || !routeSteps.length || !isFocused) return;
+    if (!route || !routeSteps.length || !isFocused || isReroutingRef.current) return;
     void syncBackgroundNavigation({
       geometry: route.geometry,
       steps: routeSteps.map(step => ({ ...step, instruction: formatDirectionInstruction(step, directionStyle) })),
+      indoor: route.indoor ? {
+        entryPointIndex: route.indoor.entryPointIndex,
+        buildingName: route.indoor.buildingName,
+        entryFloorId: route.indoor.entryFloorId,
+        destinationFloorId: route.indoor.destinationFloorId,
+      } : undefined,
+      indoorEntryReached: !!route.indoor &&
+        (route.indoor.requiresEntry === false || currentRouteIndexRef.current > route.indoor.entryPointIndex),
       destination: route.destination.label,
       units: distanceUnits,
       guidanceDistance, arrivalVibration,
@@ -823,14 +892,14 @@ export function useMapNavigation(buildings: Building[]) {
       Alert.alert("Background directions unavailable", "Navigation will continue while the app is open. Background guidance could not be started on this device.");
     });
   }, [route, routeSteps, distanceUnits, directionStyle, guidanceDistance, arrivalVibration, isFocused, batterySaverEnabled]);
-  const activeRouteRef = useRef(route);
-  activeRouteRef.current = route;
   useEffect(() => {
     if (!foreground || !isFocused) return;
     let active = true;
+    const requestId = routeRequestIdRef.current;
     void getSavedBackgroundRoute().then(saved => {
       const current = activeRouteRef.current;
-      if (!active || !current || !saved?.reroutePlan || !saved.navigationId ||
+      if (!active || requestId !== routeRequestIdRef.current || isReroutingRef.current ||
+          !current || !saved?.reroutePlan || !saved.navigationId ||
           saved.navigationId !== current.navigationId ||
           (saved.revision ?? 0) <= (current.backgroundRevision ?? 0)) return;
       navigationSpeech.clearGuidance();
@@ -1079,7 +1148,7 @@ export function useMapNavigation(buildings: Building[]) {
   return {
     surveyVisible: surveyVisible && isFocused && foreground && !speechListening && pickerDismissed && !routeAlternative,
     dismissSurvey,
-    navigationSpeech, onVoiceListeningChange, politeAnnouncement,
+    navigationSpeech, onVoiceListeningChange, onIndoorPositionChange, politeAnnouncement,
     startupSession, startupReady, onStartupHandoff, onPickerTransition,
     coordinates, 
     mapCenter, 

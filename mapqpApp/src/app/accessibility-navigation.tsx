@@ -113,6 +113,7 @@ export default function Home() {
     navigationSpeech, onVoiceListeningChange, politeAnnouncement,
     startupSession, startupReady, onStartupHandoff, onPickerTransition,
     handleRecenter,
+    onIndoorPositionChange,
     setShowRecenter,
   } = useMapNavigation(buildings);
 
@@ -423,6 +424,7 @@ export default function Home() {
             positionTimestamp={coordinates?.timestamp}
             heading={currentHeading}
             route={route}
+            onIndoorPositionChange={onIndoorPositionChange}
             directionsExpanded={directionsExpanded}
             controlsTop={route ? summaryBottom + 12 : 132}
             controlsBottom={plannerHeight + keyboardHeight + recenterClearance}

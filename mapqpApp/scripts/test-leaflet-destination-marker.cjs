@@ -11,11 +11,13 @@ function harness() {
   const created = [];
   const removed = [];
   const context = vm.createContext({
-    window: {},
+    window: { addEventListener() {} },
     document: {
       querySelector: () => null,
+      addEventListener() {},
     },
     L: {
+      Layer: { extend: () => function Layer() {} },
       divIcon: (options) => options,
       marker(coords, options) {
         const attrs = {};
@@ -26,14 +28,15 @@ function harness() {
           getElement: () => element,
           getLatLng: () => ({ lat: marker.coords[0], lng: marker.coords[1] }),
           setLatLng(next) { marker.coords = next; marker.moves++; return marker; },
+          setOpacity(value) { marker.opacity = value; return marker; },
         };
         return marker;
       },
-      polyline: () => ({ addTo() { return this; }, getBounds: () => [] }),
+      polyline: () => ({ addTo() { return this; }, getBounds: () => [], setStyle() {} }),
     },
   });
   vm.runInContext(script, context);
-  context.map = { removeLayer: (layer) => removed.push(layer), fitBounds() {} };
+  context.map = { removeLayer: (layer) => removed.push(layer), fitBounds() {}, getPane: () => null };
   context.marker = { setLatLng() {} };
   context.circle = { setLatLng() {}, setRadius() {} };
   // Geometry calculations are outside this DOM lifecycle regression's scope.
@@ -85,6 +88,37 @@ test('rerouting moves the existing marker; cancellation removes it and restart r
   assert.equal(h.created[1].attrs['aria-hidden'], 'true');
 });
 
+test('hybrid updates draw the outdoor leg and reuse the marker when the indoor floor appears', () => {
+  const h = harness();
+  const seenGeometry = [];
+  h.context.splitRouteAtUser = (lat, lng, geometry) => {
+    seenGeometry.push(geometry);
+    return { traversed: [], remaining: geometry };
+  };
+  h.context.refreshIndoorOverlay = () => {};
+  const hybrid = {
+    geometry: [[42, -71], [42.1, -71.1], [42.2, -71.2]],
+    destination: { latitude: 42.2, longitude: -71.2 },
+    indoor: { entryPointIndex: 1 },
+  };
+  const update = h.context.window.updateMap;
+  update(42, -71, 2, hybrid);
+  const marker = h.created[0];
+  assert.deepEqual(JSON.parse(JSON.stringify(seenGeometry[0])), hybrid.geometry.slice(0, 2));
+  assert.deepEqual(JSON.parse(JSON.stringify(marker.coords)), [42.1, -71.1]);
+  h.context.indoorOverlayActivated = true;
+  h.context.indoorOverlay = { _failed: false };
+  h.context.indoorRouteData = { destinationFloorId: '2' };
+  h.context.indoorFloorId = '2';
+  update(42.1, -71.1, 2, hybrid);
+  assert.equal(h.created.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(marker.coords)), [42.2, -71.2]);
+  assert.equal(marker.opacity, 1);
+  h.context.indoorFloorId = '1';
+  update(42.1, -71.1, 2, hybrid);
+  assert.equal(marker.opacity, 0);
+});
+
 for (const accessibilityMode of [false, true]) {
   test(`${accessibilityMode ? 'accessible' : 'standard'} map controls stay available without explicit startup focus`, () => {
     const h = harness();
@@ -94,7 +128,8 @@ for (const accessibilityMode of [false, true]) {
     const layer = () => ({ addTo() { return this; }, setLatLng() {}, setRadius() {} });
     const map = {
       setView() { return this; }, on() {}, invalidateSize() {},
-      getBearing: () => 0, fitBounds() {}, removeLayer() {},
+      getBearing: () => 0, fitBounds() {}, removeLayer() {}, getPane: () => null,
+      getZoom: () => 16, getMinZoom: () => 0, getMaxZoom: () => 19,
       addControl(control) { controls.push(control.onAdd(this)); },
     };
     Object.assign(h.context.L, {
@@ -115,8 +150,10 @@ for (const accessibilityMode of [false, true]) {
         stopPropagation() {}, preventDefault() {},
       },
     });
-    h.context.document.getElementById = () => ({ style: {} });
-    h.context.window.ReactNativeWebView = { postMessage: (message) => messages.push(message) };
+    h.context.document.getElementById = () => ({ style: {}, handlers: {} });
+    h.context.window.ReactNativeWebView = { postMessage: (message) => {
+      if (!message.startsWith('{')) messages.push(message);
+    } };
     h.context.setTimeout = () => 1; // Native/layout timing is outside this mock.
     h.context.map = null;
     h.context.window.initMap(42, -71, 42, -71, 2, null, accessibilityMode);

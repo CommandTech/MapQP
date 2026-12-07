@@ -191,6 +191,7 @@
     var indoorPlanUris = {};
     var indoorOverlay = null;
     var indoorRouteLines = [];
+    var indoorPreviewLines = [];
     var indoorRouteOutlines = [];
     var indoorTraversedLines = [];
     var indoorRouteKey = null;
@@ -390,6 +391,37 @@
       return destinationMarker;
     }
 
+    // The full geometry remains available for navigation; only its outdoor
+    // portion belongs on the base map before the indoor plan is shown.
+    function outdoorRouteGeometry(route) {
+      var geometry = route && route.geometry || [];
+      var index = route && route.indoor && route.indoor.entryPointIndex;
+      return Number.isInteger(index) && index >= 0 && index < geometry.length
+        ? geometry.slice(0, index + 1) : geometry;
+    }
+
+    function outdoorRouteDestination(route) {
+      var geometry = outdoorRouteGeometry(route);
+      var index = route && route.indoor && route.indoor.entryPointIndex;
+      if (Number.isInteger(index) && index >= 0 && index < route.geometry.length) {
+        var end = geometry[geometry.length - 1];
+        return { latitude: end[0], longitude: end[1] };
+      }
+      return route && (route.indoor && route.indoor.entryPoint || route.destination);
+    }
+
+    function updateRouteDestinationMarker() {
+      if (!destMarker || !routeData) return;
+      var indoorVisible = indoorOverlayActivated && indoorOverlay && !indoorOverlay._failed;
+      var destination = indoorVisible ? routeData.destination : outdoorRouteDestination(routeData);
+      if (destination) {
+        var current = destMarker.getLatLng();
+        if (current.lat !== destination.latitude || current.lng !== destination.longitude) {
+          destMarker.setLatLng([destination.latitude, destination.longitude]);
+        }
+      }
+    }
+
     /**
      * Initializes route lines and destination marker.
      */
@@ -399,7 +431,7 @@
       var split = splitRouteAtUser(
         uLat,
         uLng,
-        rData.geometry
+        outdoorRouteGeometry(rData)
       );
 
       remainingOutline = createRemainingOutline(split.remaining);
@@ -411,10 +443,8 @@
         split.remaining
       );
 
-      destMarker = createDestinationMarker(
-        rData.destination.latitude,
-        rData.destination.longitude
-      );
+      var destination = outdoorRouteDestination(rData);
+      destMarker = createDestinationMarker(destination.latitude, destination.longitude);
 
       map.fitBounds(remainingPolyline.getBounds(), {
         padding: [36, 36],
@@ -516,6 +546,10 @@
     }
 
     function removeIndoorRouteLines() {
+      indoorPreviewLines.forEach(function(line) {
+        if (map) map.removeLayer(line);
+      });
+      indoorPreviewLines = [];
       indoorRouteLines.forEach(function(line) {
         if (map) map.removeLayer(line);
       });
@@ -548,6 +582,44 @@
             closestDistanceSq = split.distanceSq;
           }
         });
+      }
+      // A GPS fix well away from the floor's path should not mark any indoor
+      // segment complete just because it is the closest projected segment.
+      if (closestDistanceSq > Math.pow(5 / 111320, 2)) closestSegmentIndex = -1;
+
+      // Show the stair continuation from this floor segment only. A later
+      // segment may be reached through an elevator or another floor first.
+      var previewSegmentIndex = closestSegmentIndex < 0 ? 0 : closestSegmentIndex;
+      var preview = (floorGeometry.stairPreviews || []).find(function(item) {
+        return item.segmentIndex === previewSegmentIndex;
+      });
+      if (preview && preview.segment && preview.segment.length > 1) {
+        indoorPreviewLines.push(L.polyline(preview.segment, {
+          smoothFactor: 0,
+          color: '#808080',
+          weight: 6,
+          opacity: 0.6,
+          interactive: false
+        }).addTo(map));
+        // Consecutive stair landings can be nearly coincident, leaving a
+        // zero-length line. A small neutral dot keeps that transition visible.
+        if (preview.segment.length === 2) {
+          var first = preview.segment[0];
+          var last = preview.segment[1];
+          var north = (last[0] - first[0]) * 111320;
+          var east = (last[1] - first[1]) * 111320 * Math.cos(first[0] * Math.PI / 180);
+          if (north * north + east * east < 1) {
+            indoorPreviewLines.push(L.circleMarker(last, {
+              radius: 7,
+              color: '#808080',
+              weight: 1,
+              opacity: 0.6,
+              fillColor: '#808080',
+              fillOpacity: 0.6,
+              interactive: false
+            }).addTo(map));
+          }
+        }
       }
 
       function addRemainingRoute(geometry) {
@@ -587,7 +659,8 @@
 
     function updateIndoorDestinationVisibility() {
       if (!destMarker) return;
-      var visible = !indoorOverlayActivated || !indoorRouteData ||
+      updateRouteDestinationMarker();
+      var visible = !indoorOverlayActivated || !indoorOverlay || indoorOverlay._failed || !indoorRouteData ||
         indoorRouteData.destinationFloorId === indoorFloorId;
       destMarker.setOpacity(visible ? 1 : 0);
     }
@@ -674,7 +747,8 @@
         return;
       }
 
-      var entry = indoorRouteData.entryPoint;
+      var entry = routeData && routeData.indoor
+        ? outdoorRouteDestination(routeData) : indoorRouteData.entryPoint;
       if (!indoorOverlayActivated && entry &&
           map.distance([userLat, userLng], [entry.latitude, entry.longitude]) <= 15) {
         indoorOverlayActivated = true;
@@ -1395,7 +1469,7 @@
         var split = splitRouteAtUser(
           userLat,
           userLng,
-          newRoute.geometry
+          outdoorRouteGeometry(newRoute)
         );
 
         if (traversedPolyline) {
@@ -1422,21 +1496,24 @@
         if (indoorOverlay && !indoorOverlay._failed) setOutdoorRouteVisible(false);
 
         // GPS updates must not replace a DOM element in the accessibility tree.
+        var markerDestination = indoorOverlayActivated && indoorOverlay && !indoorOverlay._failed
+          ? newRoute.destination : outdoorRouteDestination(newRoute);
         if (destMarker) {
           var destination = destMarker.getLatLng();
-          if (destination.lat !== newRoute.destination.latitude ||
-              destination.lng !== newRoute.destination.longitude) {
+          if (destination.lat !== markerDestination.latitude ||
+              destination.lng !== markerDestination.longitude) {
             destMarker.setLatLng([
-              newRoute.destination.latitude,
-              newRoute.destination.longitude
+              markerDestination.latitude,
+              markerDestination.longitude
             ]);
           }
         } else {
           destMarker = createDestinationMarker(
-            newRoute.destination.latitude,
-            newRoute.destination.longitude
+            markerDestination.latitude,
+            markerDestination.longitude
           );
         }
+        if (newRoute.indoor) updateIndoorDestinationVisibility();
       } else {
         routeData = null;
 

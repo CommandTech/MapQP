@@ -68,6 +68,7 @@ test('WebView smooths only the marker, follows locked camera and stops its timer
     document: { hidden: false, addEventListener() {} },
     map: { panTo() { cameraMoves++; } },
     marker: { setLatLng(point) { markerPoint = point; } }, circle: { setLatLng() {} },
+    refreshIndoorOverlay() {},
     isHeadingFocused: false,
     Date: { now: () => clock },
     setInterval(callback, interval) { assert.equal(interval, 100); tick = callback; return 1; },

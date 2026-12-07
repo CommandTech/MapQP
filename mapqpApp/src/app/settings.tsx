@@ -739,10 +739,10 @@ function SignalSettings({ from, mapVersion, onBack, onHome, onDelete,
           </SignalSwitchRow>
         </SignalAccordion>
         <SignalAccordion title={SETTINGS_SECTION_TITLES.routing} icon={HEADER_ICONS.routing}>
-          <SignalSection title="Route preferences" description="Changes apply when you start a new route.">
+          <SignalSection title="Route preferences" description="Changes update your current route and future routes.">
             <SignalSwitchRow label="Avoid stairs" icon="stairs" description="Avoid stairs and inaccessible building entrances.">
               <SignalSwitch value={avoidStairs} disabled={disabled} accessibilityLabel="Avoid stairs"
-                accessibilityHint="Avoid stairs and inaccessible building entrances. Changes apply when you start a new route."
+                accessibilityHint="Avoid stairs and inaccessible building entrances. Changes update your current route and future routes."
                 onValueChange={(enabled) => { if (!disabled) void configureAvoidStairs(enabled).catch(() => Alert.alert("Could not save preference", "Please try changing the switch again.")); }} />
             </SignalSwitchRow>
             {([

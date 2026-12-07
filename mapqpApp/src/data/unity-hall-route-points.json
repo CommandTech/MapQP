@@ -2075,9 +2075,7 @@
       "alignment": "preliminary"
     }
   ],
-  "note": "Preliminary package derived from existing data (OpenStreetMap footprint, shared shafts on the plans, outdoor entrance names).",
   "mapping": {
-    "status": "preliminary",
     "unresolved": [
       {
         "floor": "floor-1",
@@ -3389,8 +3387,8 @@
     ],
     [
       "floor-4-hall-5",
-      42.27375434175685,
-      -71.80623844967535
+      42.27375491070539,
+      -71.80624492397409
     ],
     [
       "floor-4-hall-6",
@@ -4116,6 +4114,16 @@
       "floor-4-door-446",
       42.27364993774283,
       -71.80611058042311
+    ],
+    [
+      "floor-5-node-1",
+      42.27375034862089,
+      -71.80643068314127
+    ],
+    [
+      "floor-4-node-1",
+      42.27373264124855,
+      -71.80624830570837
     ]
   ],
   "nodeDetails": {
@@ -5968,6 +5976,14 @@
       "floor": "floor-4",
       "kind": "door",
       "name": "Room 446"
+    },
+    "floor-5-node-1": {
+      "floor": "floor-5",
+      "kind": "hallway"
+    },
+    "floor-4-node-1": {
+      "floor": "floor-4",
+      "kind": "hallway"
     }
   },
   "connections": {
@@ -8410,13 +8426,7 @@
         "edgeIndex": 304
       }
     ],
-    "floor-4-hall-12": [
-      {
-        "to": "floor-4-hall-5",
-        "kind": "walk",
-        "edgeIndex": 305
-      }
-    ],
+    "floor-4-hall-12": [],
     "floor-5-door-500": [
       {
         "to": "floor-5-hall-2",
@@ -8980,6 +8990,49 @@
         "to": "floor-4-hall-9",
         "kind": "walk",
         "edgeIndex": 386
+      }
+    ],
+    "floor-5-node-1": [
+      {
+        "to": "floor-5-stop-c",
+        "kind": "walk",
+        "edgeIndex": 387
+      },
+      {
+        "to": "floor-5-hall-7",
+        "kind": "walk",
+        "edgeIndex": 388
+      },
+      {
+        "to": "floor-5-hall-8",
+        "kind": "walk",
+        "edgeIndex": 389
+      }
+    ],
+    "floor-5-stop-c": [
+      {
+        "to": "floor-4-stop-c",
+        "kind": "stairs",
+        "edgeIndex": 390
+      }
+    ],
+    "floor-4-node-1": [
+      {
+        "to": "floor-4-hall-5",
+        "kind": "walk",
+        "edgeIndex": 392
+      },
+      {
+        "to": "floor-4-hall-12",
+        "kind": "walk",
+        "edgeIndex": 394
+      }
+    ],
+    "floor-4-stop-c": [
+      {
+        "to": "floor-4-node-1",
+        "kind": "walk",
+        "edgeIndex": 393
       }
     ]
   },

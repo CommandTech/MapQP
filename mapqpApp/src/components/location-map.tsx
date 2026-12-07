@@ -41,6 +41,7 @@ type LocationMapProps = {
   recenterSignal?: number;
   onUserDragged?: () => void;
   onHeadingModeChange?: (isFocused: boolean) => void;
+  onIndoorPositionChange?: (active: boolean, floorId?: string) => void;
   onToggleMute?: () => void;
   onOpenSettings?: () => void;
   onPanBack?: () => void;
@@ -65,6 +66,7 @@ export default function LocationMap({
   recenterSignal,
   onUserDragged,
   onHeadingModeChange,
+  onIndoorPositionChange,
   onToggleMute,
   onOpenSettings,
   onPanBack,
@@ -96,6 +98,17 @@ export default function LocationMap({
   const [isHeadingFocused, setIsHeadingFocused] = useState(false);
   const [camera, setCamera] = useState<CameraState>({ ready: false, zoom: 16, minZoom: 0, maxZoom: 19 });
   const indoorNavigationActiveRef = useRef(false);
+  const indoorFloorRef = useRef<string | undefined>(undefined);
+  const indoorPreferencesRef = useRef({
+    avoidStairs: route?.indoor?.avoidStairs,
+    preferElevator: route?.indoor?.preferElevator,
+  });
+  indoorPreferencesRef.current = {
+    avoidStairs: route?.indoor?.avoidStairs,
+    preferElevator: route?.indoor?.preferElevator,
+  };
+  const indoorPositionCallbackRef = useRef(onIndoorPositionChange);
+  indoorPositionCallbackRef.current = onIndoorPositionChange;
   const cameraReady = useRef(camera.ready);
   const voiceSequence = useRef(0);
   const pendingVoice = useRef<{ id: number; resolve: (message: string) => void; timer: ReturnType<typeof setTimeout> } | null>(null);
@@ -234,6 +247,8 @@ export default function LocationMap({
   const hasRoute = !!route;
   useEffect(() => {
     indoorNavigationActiveRef.current = false;
+    indoorFloorRef.current = route?.indoor?.entryFloorId;
+    indoorPositionCallbackRef.current?.(false);
   }, [route?.indoor?.buildingId, route?.indoor?.roomId, route?.indoor?.entryNodeId]);
 
   useEffect(() => {
@@ -268,6 +283,8 @@ export default function LocationMap({
     };
     const setFloorPlan = (floorId: string) => {
       currentFloorId = floorId;
+      indoorFloorRef.current = floorId;
+      if (indoorNavigationActiveRef.current) indoorPositionCallbackRef.current?.(true, floorId);
       candidateFloorId = null;
       candidateSamples = 0;
       try {
@@ -276,7 +293,8 @@ export default function LocationMap({
           indoor.roomId,
           floorId,
           currentPositionRef.current,
-          indoor.avoidStairs,
+          indoorPreferencesRef.current.avoidStairs ?? indoor.avoidStairs,
+          indoorPreferencesRef.current.preferElevator,
         );
         webViewRef.current?.injectJavaScript(
           `if (window.setIndoorFloor) window.setIndoorFloor(${JSON.stringify(floorId)}, ${JSON.stringify(floorGeometry)}); true;`,
@@ -359,7 +377,6 @@ export default function LocationMap({
     route?.indoor?.roomId,
     route?.indoor?.entryNodeId,
     route?.indoor?.entryFloorId,
-    route?.indoor?.avoidStairs,
   ]);
 
   useEffect(() => {
@@ -476,7 +493,10 @@ export default function LocationMap({
     if (camera.ready && route && route.geometry && route.geometry.length > 0) {
       hasUserPannedAwayRef.current = false;
 
-      const routeCoords = route.geometry.map(
+      const entryIndex = route.indoor?.entryPointIndex;
+      const previewGeometry = entryIndex !== undefined && entryIndex >= 0 && entryIndex < route.geometry.length
+        ? route.geometry.slice(0, entryIndex + 1) : route.geometry;
+      const routeCoords = previewGeometry.map(
         (pt: [number, number]) => [pt[0], pt[1]]
       );
 
@@ -644,8 +664,10 @@ export default function LocationMap({
             onOpenSettings?.();
           } else if (data === "INDOOR_ROUTE_ACTIVE") {
             indoorNavigationActiveRef.current = true;
+            indoorPositionCallbackRef.current?.(true, indoorFloorRef.current ?? route?.indoor?.entryFloorId);
           } else if (data === "INDOOR_ROUTE_INACTIVE") {
             indoorNavigationActiveRef.current = false;
+            indoorPositionCallbackRef.current?.(false);
           } else if (data === "INDOOR_PLAN_IMAGE_ERROR") {
             console.error("The map could not display the indoor floor plan image.");
           }

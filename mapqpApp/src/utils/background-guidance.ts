@@ -24,6 +24,8 @@ export type BackgroundRoute = {
   lastOffRouteFix?: number;
   lastRerouteAttempt?: number;
   rerouteFailed?: boolean;
+  indoor?: { entryPointIndex: number; buildingName: string; entryFloorId: string; destinationFloorId: string };
+  indoorEntryReached?: boolean;
 };
 
 function distance(a: [number, number], b: [number, number]) {
@@ -33,12 +35,23 @@ function distance(a: [number, number], b: [number, number]) {
   return Math.hypot(x, y) * 6371000;
 }
 
+export function isAtIndoorEntrance(route: BackgroundRoute, lat: number, lng: number) {
+  const entry = route.indoor && route.geometry[route.indoor.entryPointIndex];
+  return !!entry && distance([lat, lng], entry) <= 8;
+}
+
 export function getBackgroundGuidance(route: BackgroundRoute, lat: number, lng: number) {
   const point: [number, number] = [lat, lng];
   let nearest = Infinity;
-  let segment = 0;
+  const entryIndex = route.indoor?.entryPointIndex;
+  // Until the entrance is reached, interior segments can overlap outdoor
+  // coordinates and must not cause entrance guidance to be skipped.
+  const indoorActive = !!route.indoor && (route.indoorEntryReached || isAtIndoorEntrance(route, lat, lng));
+  const firstSegment = indoorActive ? Math.min(entryIndex!, route.geometry.length - 2) : 0;
+  const lastSegment = route.indoor && !indoorActive ? Math.min(entryIndex!, route.geometry.length - 1) : route.geometry.length - 1;
+  let segment = Math.max(0, firstSegment);
   let fraction = 0;
-  for (let i = 0; i < route.geometry.length - 1; i++) {
+  for (let i = segment; i < lastSegment; i++) {
     const a = route.geometry[i], b = route.geometry[i + 1];
     const cos = Math.cos(a[0] * Math.PI / 180);
     const x = (b[1] - a[1]) * cos, y = b[0] - a[0];
@@ -59,10 +72,18 @@ export function getBackgroundGuidance(route: BackgroundRoute, lat: number, lng: 
     arrivalTime: Date.now() + (route.duration ?? total / 1.4) * (1 - progress / 100) * 1000,
   };
   if (nearest > 30) return { ...presentation, maneuver: "off-route", key: "off-route",
-    body: route.rerouteFailed ? "Unable to find a route with your routing preferences. Retrying automatically."
+    body: route.indoor ? "Open the app to update your route."
+      : route.rerouteFailed ? "Unable to find a route with your routing preferences. Retrying automatically."
       : "Recalculating your route…", arrived: false };
   const end = route.geometry[route.geometry.length - 1];
-  if (distance(point, end) <= 8) return { ...presentation, progress: 100, maneuver: "arrive", key: "arrival", body: `You have arrived at ${route.destination}.`, arrived: true };
+  if (distance(point, end) <= 8 && (!route.indoor || indoorActive)) {
+    // GPS cannot distinguish overlapping floors in the background.
+    if (route.indoor && route.indoor.entryFloorId !== route.indoor.destinationFloorId) {
+      return { ...presentation, maneuver: "straight", key: "confirm-indoor-floor",
+        body: "Open the app to check your floor and continue indoor directions.", arrived: false };
+    }
+    return { ...presentation, progress: 100, maneuver: "arrive", key: "arrival", body: `You have arrived at ${route.destination}.`, arrived: true };
+  }
   const step = route.steps.find(s => s.pointIndex > segment);
   if (!step) return { ...presentation, maneuver: "straight", key: "continue", body: "Continue towards your destination.", arrived: false };
   let meters = distance(route.geometry[segment], route.geometry[segment + 1]) * (1 - fraction);

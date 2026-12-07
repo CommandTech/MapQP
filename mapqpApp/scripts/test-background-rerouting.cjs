@@ -107,3 +107,22 @@ test('failure keeps the old route and restrictions, backs off, and retries autom
   assert.equal(h.requests.length, 2);
   assert.equal(h.route.revision, 1);
 });
+
+test('hybrid routes retain their indoor leg when background fixes are off route', async () => {
+  const h = harness();
+  h.route.geometry.push([42.001, -70.999]);
+  h.route.indoor = { entryPointIndex: 1, buildingName: 'Unity Hall', entryFloorId: '1', destinationFloorId: '2' };
+  const geometry = h.route.geometry;
+  const steps = h.route.steps;
+  await h.api.saveBackgroundRoutingGraph();
+  await h.api.updateBackgroundRoute(h.route, h.fix({ latitude: 42.005 }));
+  h.tick();
+  await h.api.updateBackgroundRoute(h.route, h.fix({ latitude: 42.005 }));
+  assert.equal(h.requests.length, 0);
+  assert.equal(h.route.geometry, geometry);
+  assert.equal(h.route.steps, steps);
+  assert.equal(h.route.revision, undefined);
+  h.tick();
+  await h.api.updateBackgroundRoute(h.route, h.fix({ latitude: 42.001, longitude: -71 }));
+  assert.equal(h.route.indoorEntryReached, true);
+});
