@@ -78,7 +78,7 @@ export function getBackgroundGuidance(route: BackgroundRoute, lat: number, lng: 
   const end = route.geometry[route.geometry.length - 1];
   if (distance(point, end) <= 8 && (!route.indoor || indoorActive)) {
     // GPS cannot distinguish overlapping floors in the background.
-    if (route.indoor && route.indoor.entryFloorId !== route.indoor.destinationFloorId) {
+    if (route.indoor) {
       return { ...presentation, maneuver: "straight", key: "confirm-indoor-floor",
         body: "Open the app to check your floor and continue indoor directions.", arrived: false };
     }

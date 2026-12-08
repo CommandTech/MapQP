@@ -21,9 +21,9 @@ NDK Version 27.1.12297006 (Should automatically install version)
 SDK Version 36 (Should automatically install version)
 
 ```
-npx expo prebuild -p android
+npx expo prebuild
 ```
-Creates the android folder in the directory
+Creates the android and ios folders in the directory
 
 ```
 npx expo run:android

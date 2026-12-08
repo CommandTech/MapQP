@@ -43,6 +43,17 @@ function corridorFixture() {
     nodes, nodeDetails, rooms, connections, entrances: [{ node: 'west' }, { node: 'east' }] };
 }
 
+test('nearby indoor starts are offered only near mapped nodes', () => {
+  const data = corridorFixture();
+  const routing = loadRouting(data);
+  const nearby = routing.getNearbyIndoorStart('test', { latitude: 0, longitude: 0.0001 });
+  assert.equal(nearby.buildingName, 'Test');
+  assert.equal(nearby.entranceNodeId, 'west');
+  assert.equal(nearby.floors[0].id, 'f');
+  assert.equal(routing.getNearbyIndoorStart('test', { latitude: 1, longitude: 1 }), null);
+  assert.equal(routing.getNearbyIndoorStart('other', { latitude: 0, longitude: 0 }), null);
+});
+
 test('door count and side depend on the approach direction', () => {
   const data = corridorFixture();
   const routing = loadRouting(data);

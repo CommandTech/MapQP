@@ -804,11 +804,11 @@
 
       var entry = routeData && routeData.indoor
         ? outdoorRouteDestination(routeData) : indoorRouteData.entryPoint;
-      if (!indoorOverlayActivated && entry &&
-          map.distance([userLat, userLng], [entry.latitude, entry.longitude]) <= 15) {
+      if (!indoorOverlayActivated && (indoorRouteData.requiresEntry === false || (entry &&
+          map.distance([userLat, userLng], [entry.latitude, entry.longitude]) <= 15))) {
         indoorOverlayActivated = true;
         indoorInitialFitPending = true;
-        indoorFloorId = indoorRouteData.entryFloorId;
+        indoorFloorId = indoorRouteData.startFloorId || indoorRouteData.entryFloorId;
         showIndoorFloor(indoorFloorId, true);
         if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage('INDOOR_ROUTE_ACTIVE');
       }

@@ -70,7 +70,8 @@ test('hybrid guidance keeps the entrance step when an indoor floor overlaps the 
   assert.match(nearRoom.body, /check your floor/);
   const sameFloor = guidance({ ...hybrid, indoorEntryReached: true,
     indoor: { ...hybrid.indoor, destinationFloorId: '1' } }, 42.0005, -71);
-  assert.equal(sameFloor.arrived, true);
+  assert.equal(sameFloor.arrived, false);
+  assert.match(sameFloor.body, /check your floor/);
 });
 
 test('hybrid off-route guidance asks the user to reopen the app', () => {

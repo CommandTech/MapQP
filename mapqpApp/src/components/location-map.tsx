@@ -252,7 +252,7 @@ export default function LocationMap({
   const hasRoute = !!route;
   useEffect(() => {
     indoorNavigationActiveRef.current = false;
-    indoorFloorRef.current = route?.indoor?.entryFloorId;
+    indoorFloorRef.current = route?.indoor?.startFloorId ?? route?.indoor?.entryFloorId;
     indoorPositionCallbackRef.current?.(false);
   }, [route?.indoor?.buildingId, route?.indoor?.roomId, route?.indoor?.entryNodeId]);
 
@@ -265,7 +265,7 @@ export default function LocationMap({
       indoor.floors.some((candidate) => candidate.id === floor.floorId)
     );
     const entryPressureOffset = pressureFloors.find(
-      (floor) => floor.floorId === indoor.entryFloorId
+      (floor) => floor.floorId === (indoor.startFloorId ?? indoor.entryFloorId)
     )?.relativePressureHpa;
     if (entryPressureOffset === undefined) {
       console.warn(
@@ -276,7 +276,7 @@ export default function LocationMap({
 
     let active = true;
     let baselinePressure: number | null = null;
-    let currentFloorId = indoor.entryFloorId;
+    let currentFloorId = indoor.startFloorId ?? indoor.entryFloorId;
     let candidateFloorId: string | null = null;
     let candidateSamples = 0;
     let subscription: ReturnType<typeof Barometer.addListener> | null = null;
@@ -319,15 +319,21 @@ export default function LocationMap({
         return;
       }
 
-      Barometer.setUpdateInterval(1000);
+      Barometer.setUpdateInterval(500);
       subscription = Barometer.addListener(({ pressure }) => {
         if (!Number.isFinite(pressure)) return;
+        if (!indoorNavigationActiveRef.current) {
+          samples.length = 0;
+          return;
+        }
         samples.push(pressure);
-        if (samples.length > 5) samples.shift();
-        if (!indoorNavigationActiveRef.current) return;
+        if (samples.length > 9) samples.shift();
+        if (samples.length < 9) return;
 
         const measuredPressure = median(samples);
         if (baselinePressure === null) {
+          // Wait for a stable entrance-floor reading before using it as a reference.
+          if (Math.max(...samples) - Math.min(...samples) > 0.15) return;
           baselinePressure = measuredPressure;
           return;
         }
@@ -355,7 +361,14 @@ export default function LocationMap({
 
         const closestError = Math.abs(measuredPressure - closestFloor.pressure);
         const currentError = Math.abs(measuredPressure - currentPressure);
-        if (closestError > 0.3 || currentError - closestError < 0.12) {
+        const nextClosestError = Math.min(...expectedPressures
+          .filter((floor) => floor.floorId !== closestFloor.floorId)
+          .map((floor) => Math.abs(measuredPressure - floor.pressure)));
+        // Recorded Unity Hall windows varied by up to about 0.15 hPa from
+        // their calibrated floor; reject readings farther from every floor.
+        if (closestError > 0.17 || currentError - closestError < 0.18 ||
+            nextClosestError - closestError < 0.18 ||
+            Math.max(...samples) - Math.min(...samples) > 0.15) {
           candidateFloorId = null;
           candidateSamples = 0;
           return;
@@ -367,7 +380,8 @@ export default function LocationMap({
           candidateFloorId = closestFloor.floorId;
           candidateSamples = 1;
         }
-        if (candidateSamples >= 3) setFloorPlan(closestFloor.floorId);
+        // Require six seconds of consistent readings before changing the map.
+        if (candidateSamples >= 12) setFloorPlan(closestFloor.floorId);
       });
     }).catch((sensorError) => {
       if (active) console.error(`Failed to start the ${indoor.buildingName} barometer:`, sensorError);
@@ -382,6 +396,7 @@ export default function LocationMap({
     route?.indoor?.roomId,
     route?.indoor?.entryNodeId,
     route?.indoor?.entryFloorId,
+    route?.indoor?.startFloorId,
   ]);
 
   useEffect(() => {

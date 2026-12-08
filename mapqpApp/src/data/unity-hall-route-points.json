@@ -7200,19 +7200,19 @@
       },
       {
         "floorId": "floor-2",
-        "relativePressureHpa": 0.5193392688435726
+        "relativePressureHpa": 0.522836830
       },
       {
         "floorId": "floor-3",
-        "relativePressureHpa": 0.9497376722300817
+        "relativePressureHpa": 0.953203396
       },
       {
         "floorId": "floor-4",
-        "relativePressureHpa": 1.45127270188506
+        "relativePressureHpa": 1.456743178
       },
       {
         "floorId": "floor-5",
-        "relativePressureHpa": 2.1144299094608505
+        "relativePressureHpa": 2.119278523
       }
     ]
   }

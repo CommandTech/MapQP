@@ -66,6 +66,18 @@ function createMap() {
   return { context, map, route, tilePane, messages };
 }
 
+test('a route starting indoors opens the chosen floor without approaching an entrance', () => {
+  const { context, map, route, messages } = createMap();
+  map.distanceMeters = 100;
+  route.floors.push({ ...route.floors[0], id: '4', label: 'Floor 4' });
+  route.requiresEntry = false;
+  route.startFloorId = '4';
+  context.window.setIndoorNavigation(route, { 1: 'floor-1', 4: 'floor-4' });
+  assert.equal(context.indoorOverlayActivated, true);
+  assert.equal(context.indoorFloorId, '4');
+  assert.ok(messages.includes('INDOOR_ROUTE_ACTIVE'));
+});
+
 test('reports only loaded floor plans and clears the indicator when they disappear', () => {
   const { context, route, messages } = createMap();
   route.floors.push({ ...route.floors[0], id: '2' });

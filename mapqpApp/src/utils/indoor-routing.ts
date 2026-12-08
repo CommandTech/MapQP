@@ -108,6 +108,7 @@ export type IndoorRouteDescriptor = {
   entryNodeId: string;
   entryPoint: RoutePoint;
   entryFloorId: string;
+  startFloorId?: string;
   destinationFloorId: string;
   avoidStairs: boolean;
   preferElevator?: boolean;
@@ -359,6 +360,21 @@ export function getIndoorFloorPlanAssetModule(asset: string) {
   return floorPlanAssetModules.get(assetKey);
 }
 
+export function getNearbyIndoorStart(buildingId: string, position: Pick<RoutePoint, "latitude" | "longitude">) {
+  const data = indoorDataByBuildingId.get(buildingId);
+  if (!data) return null;
+  const nodes = data.nodes.filter(([id]) => data.nodeDetails[id]?.floor);
+  if (!nodes.some(([, latitude, longitude]) => distanceMeters(position, { latitude, longitude }) <= 35)) return null;
+  const entrances = data.entrances.map(({ node }) => data.nodes.find(([id]) => id === node))
+    .filter((node): node is IndoorNode => !!node);
+  entrances.sort((a, b) => distanceMeters(position, { latitude: a[1], longitude: a[2] }) -
+    distanceMeters(position, { latitude: b[1], longitude: b[2] }));
+  if (!entrances.length) return null;
+  const floors = data.floors.filter((floor) => nodes.some(([id]) => data.nodeDetails[id]?.floor === floor.id))
+    .map(({ id, label }) => ({ id, label }));
+  return { buildingName: data.name, entranceNodeId: entrances[0][0], floors };
+}
+
 export function addIndoorRoomDestinations(buildings: Building[]): Building[] {
   const additionalRooms: Building[] = [];
   const buildingsWithRooms = buildings.map((building) => {
@@ -532,6 +548,7 @@ export function getIndoorRoomRoute(
       entryNodeId: entranceNodeId,
       entryPoint: { ...entry, label: `${data.name} entrance` },
       entryFloorId,
+      startFloorId: indoorStart?.floorId ?? entryFloorId,
       destinationFloorId,
       avoidStairs,
       preferElevator: elevatorPreferred,

@@ -5,6 +5,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import type { NavigationSpeech } from "../utils/navigation-speech";
 import { parseVoiceRoutingCommand } from "../utils/voice-routing-command";
 import { parseVoiceMapCommand, type VoiceMapCommand } from "../utils/voice-map-command";
+import { searchDestinations } from "../utils/destination-search";
 import { useFocusEffect } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -364,20 +365,21 @@ export default React.memo(function BuildingPicker({
       }
     }
 
-    setQuery(spokenText);
+    const destinationQuery = spokenText.replace(/^(?:please\s+)?(?:navigate|take me|directions|route|go)\s+(?:me\s+)?(?:to\s+)?/i, "").trim();
+    setQuery(destinationQuery);
     setIsOpen(true);
 
-    const cleanSpoken = spokenText.toLowerCase().trim();
+    const cleanSpoken = destinationQuery.toLowerCase().trim();
 
-    let matched = buildings.find((building) =>
-      building.name.toLowerCase().includes(cleanSpoken)
-    );
+    const matches = searchDestinations(buildings, destinationQuery);
+    let matched = matches.find((building) => !building.indoorRoomId && building.name.toLowerCase() === cleanSpoken)
+      ?? (matches.length === 1 ? matches[0] : undefined);
 
-    if (!matched) {
+    if (!matched && matches.length === 0 && !/\d|\b(?:room|zero|one|two|three|four|five|six|seven|eight|nine|ten|hundred)\b/i.test(destinationQuery)) {
       let bestMatch: Building | null = null;
       let highestSimilarity = 0;
 
-      for (const building of buildings) {
+      for (const building of availableBuildings) {
         const similarity = getSimilarityScore(
           cleanSpoken,
           building.name
@@ -396,8 +398,11 @@ export default React.memo(function BuildingPicker({
 
     if (matched) {
       selectBuilding(matched);
+    } else if (matches.length > 1) {
+      setIsInputFocused(true);
+      reportVoice("Multiple destinations match. Please choose one from the search results.");
     } else if (accessibilityControls) {
-      reportVoice("No matching destination found. Try a building name or a map command.");
+      reportVoice("No matching destination found. Try a building or room name, or a map command.");
     }
   });
 
@@ -568,9 +573,7 @@ export default React.memo(function BuildingPicker({
     await SecureStore.deleteItemAsync(RECENT_SEARCHES_STORAGE_KEY);
   };
 
-  const matchingBuildings = availableBuildings.filter((building) =>
-    building.name.toLowerCase().includes(query.trim().toLowerCase())
-  );
+  const matchingBuildings = searchDestinations(buildings, query);
   const matchingRooms = (selectedBuildingForRooms?.indoorRooms ?? []).filter((room) =>
     `${room.name} ${room.indoorFloor ?? ""}`.toLowerCase().includes(roomQuery.trim().toLowerCase())
   ).sort(compareIndoorRoomNumbers);
@@ -590,6 +593,11 @@ export default React.memo(function BuildingPicker({
     isSelected = false
   ) => {
     const isSaved = savedBuildingIds.includes(building.id);
+    const parent = building.indoorBuildingId
+      ? availableBuildings.find((candidate) => candidate.id === building.indoorBuildingId)
+      : undefined;
+    const displayName = parent && !building.name.toLowerCase().includes(parent.name.toLowerCase())
+      ? `${parent.name} — ${building.name}` : building.name;
 
     return (
       <View
@@ -620,7 +628,7 @@ export default React.memo(function BuildingPicker({
               isSelected && vision.monochrome && { color: "#FFFFFF" },
             ]}
           >
-            {building.name}
+            {displayName}
           </Text>
 
           {isSelected && (

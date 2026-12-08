@@ -30,7 +30,7 @@ function engineHarness() {
 
 // Execute the real map hook and formatting/direction-generation code. Inject
 // processed GPS state at the speech boundary; filtering and routing are separate.
-function navigationHarness({ mode = 'standard', reader = false, routing, indoorRouting, indoorFloorRouting, backgroundLoader, alert, saver = false, preferences = {} } = {}) {
+function navigationHarness({ mode = 'standard', reader = false, routing, indoorRouting, indoorFloorRouting, nearbyIndoorStart, backgroundLoader, alert, saver = false, preferences = {} } = {}) {
   const h = engineHarness();
   const slots = [];
   const stateSlots = new Map();
@@ -106,7 +106,7 @@ function navigationHarness({ mode = 'standard', reader = false, routing, indoorR
       return plan;
     } },
     './navigation-speech': speechModule,
-    './indoor-routing': { getIndoorRoomRoute: (...args) => {
+    './indoor-routing': { getNearbyIndoorStart: (...args) => nearbyIndoorStart?.(...args) ?? null, getIndoorRoomRoute: (...args) => {
       if (!indoorRouting) throw new Error('unexpected indoor route');
       return indoorRouting(...args);
     }, getIndoorRoomRouteFromFloor: (...args) => {
@@ -239,6 +239,54 @@ test('an active hybrid route recalculates its indoor portion with the new stair 
   assert.equal(n.result.route.destination.label, 'Room 454');
 });
 
+test('battery saver requests faster location updates while an indoor plan is active', async () => {
+  const n = navigationHarness({ saver: true, indoorRouting: (_building, _room, _entrance, _avoidStairs, offset) => ({
+    geometry: [[0.0009, 0.0009], [0.001, 0.001]],
+    navigationPath: [{ coordinate: [0.0009, 0.0009] }, { coordinate: [0.001, 0.001] }],
+    distance: 20, duration: 10,
+    destination: { latitude: 0.001, longitude: 0.001, label: 'Room 454' },
+    indoor: { buildingId: 'unity-hall', roomId: 'floor-4-room-454', entryNodeId: 'floor-1-entry', entryPointIndex: offset - 1, directions: [], entryFloorId: 'floor-1', destinationFloorId: 'floor-4' },
+  }) });
+  await n.start();
+  const outdoorWatch = n.positions.at(-1);
+  assert.equal(outdoorWatch.options.accuracy, 2);
+  assert.equal(outdoorWatch.options.timeInterval, 2000);
+  assert.equal(outdoorWatch.options.distanceInterval, 2);
+
+  n.result.onIndoorPositionChange(true, 'floor-1');
+  await n.flush();
+  const indoorWatch = n.positions.at(-1);
+  assert.notEqual(indoorWatch, outdoorWatch);
+  assert.equal(outdoorWatch.removed, true);
+  assert.equal(indoorWatch.options.accuracy, 2);
+  assert.equal(indoorWatch.options.timeInterval, 500);
+  assert.equal(indoorWatch.options.distanceInterval, 0);
+
+  n.result.onIndoorPositionChange(true, 'floor-2');
+  await n.flush();
+  assert.equal(n.positions.at(-1), indoorWatch, 'changing floors should not restart location tracking');
+
+  n.result.onIndoorPositionChange(false);
+  await n.flush();
+  const restoredWatch = n.positions.at(-1);
+  assert.equal(indoorWatch.removed, true);
+  assert.notEqual(restoredWatch, indoorWatch);
+  assert.equal(restoredWatch.options.accuracy, 2);
+  assert.equal(restoredWatch.options.timeInterval, 2000);
+  assert.equal(restoredWatch.options.distanceInterval, 2);
+  assert.equal(n.positions.filter(watch => !watch.removed).length, 1);
+
+  n.result.onIndoorPositionChange(true, 'floor-1');
+  await n.flush();
+  const activeWatch = n.positions.at(-1);
+  n.result.handleCancelRoute();
+  await n.flush();
+  assert.equal(activeWatch.removed, true, 'cancelling indoor navigation removes its watcher');
+  assert.equal(n.positions.at(-1).options.timeInterval, 10000);
+  assert.equal(n.positions.at(-1).options.distanceInterval, 10);
+  assert.equal(n.positions.filter(watch => !watch.removed).length, 1);
+});
+
 test('changing settings indoors replans from the current floor without an outdoor trip or building entry', async () => {
   const outdoorCalls = [], indoorCalls = [];
   const n = navigationHarness({
@@ -278,6 +326,67 @@ test('changing settings indoors replans from the current floor without an outdoo
   assert.equal(entryNode, 'floor-1-entry');
   assert.equal(n.result.route.indoor.requiresEntry, false);
   assert.ok(n.result.routeSteps.every(step => !/enter (the )?building/i.test(step.instruction)));
+});
+
+test('an unexpected floor change replans indoors from that floor without returning to the entrance', async () => {
+  const outdoorCalls = [], indoorCalls = [];
+  const n = navigationHarness({
+    routing: async (...args) => { outdoorCalls.push(args); },
+    indoorRouting: (_building, _room, _entrance, _avoidStairs, offset) => ({
+      geometry: [[0.0009, 0.0009], [0.001, 0.001]],
+      navigationPath: [{ coordinate: [0.0009, 0.0009] }, { coordinate: [0.001, 0.001] }],
+      distance: 20, duration: 10,
+      destination: { latitude: 0.001, longitude: 0.001, label: 'Room 454' },
+      indoor: { buildingId: 'unity-hall', roomId: 'floor-4-room-454', entryNodeId: 'floor-1-entry', entryPointIndex: offset - 1, directions: [], entryFloorId: 'floor-1', destinationFloorId: 'floor-4' },
+    }),
+    indoorFloorRouting: (...args) => {
+      indoorCalls.push(args);
+      const origin = args[3];
+      const geometry = [[origin.latitude, origin.longitude], [0.001, 0.001]];
+      return {
+        geometry, navigationPath: geometry.map(coordinate => ({ coordinate })), distance: 10, duration: 5,
+        destination: { latitude: 0.001, longitude: 0.001, label: 'Room 454' },
+        indoor: { buildingId: 'unity-hall', roomId: 'floor-4-room-454', entryNodeId: 'floor-1-entry', entryPointIndex: 0, requiresEntry: false, directions: [], entryFloorId: 'floor-1', destinationFloorId: 'floor-4' },
+      };
+    },
+  });
+  await n.start();
+  await n.position(0.00095, 0.00096);
+  n.result.onIndoorPositionChange(true, 'floor-4');
+  n.result.onIndoorPositionChange(true, 'floor-5');
+  await n.flush();
+  assert.equal(outdoorCalls.length, 1, 'do not calculate another outdoor route');
+  assert.equal(indoorCalls.length, 1);
+  assert.equal(indoorCalls[0][2], 'floor-5');
+  assert.equal(n.result.route.indoor.requiresEntry, false);
+  assert.ok(n.result.routeSteps.every(step => !/enter (the )?building/i.test(step.instruction)));
+});
+
+test('a new room route started inside uses the chosen floor and skips the outdoor route', async () => {
+  const indoorCalls = [], outdoorCalls = [];
+  const n = navigationHarness({
+    nearbyIndoorStart: () => ({ buildingName: 'Unity Hall', entranceNodeId: 'entry', floors: [
+      { id: 'floor-1', label: 'Floor 1' }, { id: 'floor-4', label: 'Floor 4' },
+    ] }),
+    alert: (_title, _message, buttons) => buttons.find((button) => button.text === 'Inside' || button.text === 'Floor 4').onPress(),
+    routing: async (...args) => { outdoorCalls.push(args); },
+    indoorRouting: () => { throw new Error('should not route from entrance'); },
+    indoorFloorRouting: (...args) => {
+      indoorCalls.push(args);
+      const origin = args[3];
+      const geometry = [[origin.latitude, origin.longitude], [0.001, 0.001]];
+      return { geometry, navigationPath: geometry.map(coordinate => ({ coordinate })), distance: 10, duration: 5,
+        destination: { latitude: 0.001, longitude: 0.001, label: 'Room 454' },
+        indoor: { buildingId: 'unity-hall', roomId: 'floor-4-room-454', entryNodeId: 'entry', entryPointIndex: 0,
+          requiresEntry: false, startFloorId: 'floor-4', entryFloorId: 'floor-1', destinationFloorId: 'floor-4', directions: [] } };
+    },
+  });
+  await n.start(0.00095, 0.00096);
+  assert.equal(outdoorCalls.length, 0);
+  assert.equal(indoorCalls.length, 1);
+  assert.equal(indoorCalls[0][2], 'floor-4');
+  assert.equal(indoorCalls[0][3].latitude, 0.00095);
+  assert.equal(n.result.route.indoor.requiresEntry, false);
 });
 
 test('changing settings dismisses a stale alternative and replans under the new policy', async () => {
