@@ -1,4 +1,5 @@
 import { createPositionInterpolator } from "../utils/position-interpolation";
+import { getDistanceFromLatLonInMeters } from "../utils/navigation-directions";
 import { useSettings } from "../context/settings-context";
 import { useFocusEffect } from "expo-router";
 import { Asset } from "expo-asset";
@@ -264,10 +265,10 @@ export default function LocationMap({
       Number.isFinite(floor.relativePressureHpa) &&
       indoor.floors.some((candidate) => candidate.id === floor.floorId)
     );
-    const entryPressureOffset = pressureFloors.find(
+    const startingPressureFloor = pressureFloors.find(
       (floor) => floor.floorId === (indoor.startFloorId ?? indoor.entryFloorId)
-    )?.relativePressureHpa;
-    if (entryPressureOffset === undefined) {
+    );
+    if (!startingPressureFloor) {
       console.warn(
         `${indoor.buildingName} has no calibrated pressure profile for the entrance floor; automatic floor changes are unavailable.`,
       );
@@ -279,6 +280,8 @@ export default function LocationMap({
     let currentFloorId = indoor.startFloorId ?? indoor.entryFloorId;
     let candidateFloorId: string | null = null;
     let candidateSamples = 0;
+    let candidateSince: number | null = null;
+    let lastSampleTime: number | null = null;
     let subscription: ReturnType<typeof Barometer.addListener> | null = null;
     const samples: number[] = [];
 
@@ -292,6 +295,7 @@ export default function LocationMap({
       if (indoorNavigationActiveRef.current) indoorPositionCallbackRef.current?.(true, floorId);
       candidateFloorId = null;
       candidateSamples = 0;
+      candidateSince = null;
       try {
         const floorGeometry = getIndoorFloorRouteGeometry(
           indoor.buildingId,
@@ -319,21 +323,52 @@ export default function LocationMap({
         return;
       }
 
-      Barometer.setUpdateInterval(500);
-      subscription = Barometer.addListener(({ pressure }) => {
+      Barometer.setUpdateInterval(100);
+      subscription = Barometer.addListener(({ pressure, timestamp }) => {
         if (!Number.isFinite(pressure)) return;
-        if (!indoorNavigationActiveRef.current) {
+        // Sensor timestamps are monotonic seconds on Android and iOS.
+        const sampleTime = Number.isFinite(timestamp) ? Math.round(timestamp * 1000) : Date.now();
+        if (lastSampleTime !== null && sampleTime <= lastSampleTime) return;
+        const elapsed = lastSampleTime === null ? 0 : (sampleTime - lastSampleTime) / 1000;
+        lastSampleTime = sampleTime;
+        if (elapsed > 2) {
           samples.length = 0;
-          return;
+          candidateFloorId = null;
+          candidateSamples = 0;
+          candidateSince = null;
+        }
+        if (!indoorNavigationActiveRef.current) {
+          const position = currentPositionRef.current;
+          const entry = indoor.entryPoint;
+          const nearEntrance = entry && Number.isFinite(position.latitude) && Number.isFinite(position.longitude) &&
+            Number.isFinite(entry.latitude) && Number.isFinite(entry.longitude) &&
+            getDistanceFromLatLonInMeters(position.latitude, position.longitude, entry.latitude, entry.longitude) <= 20;
+          // Capture a baseline as soon as the starting floor is known, even if
+          // the WebView has not yet activated the indoor overlay. Do not track
+          // floor changes until the indoor route is active.
+          if (baselinePressure !== null || (indoor.requiresEntry !== false && !nearEntrance)) {
+            samples.length = 0;
+            return;
+          }
         }
         samples.push(pressure);
-        if (samples.length > 9) samples.shift();
-        if (samples.length < 9) return;
+        if (samples.length > 5) samples.shift();
+        if (samples.length < 5) return;
 
         const measuredPressure = median(samples);
+        const sampleRange = Math.max(...samples) - Math.min(...samples);
+        const sampleMean = samples.reduce((sum, value) => sum + value, 0) / samples.length;
+        const sampleVariance = samples.reduce((sum, value) => sum + (value - sampleMean) ** 2, 0) / samples.length;
+        const stableForFloor = (floor: typeof startingPressureFloor) => {
+          const rangeLimit = floor.windowRangeP95Hpa != null && Number.isFinite(floor.windowRangeP95Hpa) && floor.windowRangeP95Hpa >= 0
+            ? Math.max(0.1, floor.windowRangeP95Hpa * 1.5) : 0.15;
+          const varianceLimit = floor.windowVarianceP95Hpa2 != null && Number.isFinite(floor.windowVarianceP95Hpa2) && floor.windowVarianceP95Hpa2 >= 0
+            ? Math.max(0.0016, floor.windowVarianceP95Hpa2 * 2.25) : 0.0025;
+          return sampleRange <= rangeLimit && sampleVariance <= varianceLimit;
+        };
         if (baselinePressure === null) {
           // Wait for a stable entrance-floor reading before using it as a reference.
-          if (Math.max(...samples) - Math.min(...samples) > 0.15) return;
+          if (!stableForFloor(startingPressureFloor)) return;
           baselinePressure = measuredPressure;
           return;
         }
@@ -341,8 +376,8 @@ export default function LocationMap({
         const referencePressure = baselinePressure;
         // The profile stores pressure-drop magnitudes above Floor 1.
         const expectedPressures = pressureFloors.map((floor) => ({
-          floorId: floor.floorId,
-          pressure: referencePressure - (floor.relativePressureHpa - entryPressureOffset),
+          ...floor,
+          pressure: referencePressure - (floor.relativePressureHpa - startingPressureFloor.relativePressureHpa),
         }));
         const closestFloor = expectedPressures.reduce((closest, candidate) =>
           Math.abs(measuredPressure - candidate.pressure) <
@@ -350,27 +385,49 @@ export default function LocationMap({
             ? candidate
             : closest
         );
-        const currentPressure = expectedPressures.find(
+        const currentFloor = expectedPressures.find(
           (floor) => floor.floorId === currentFloorId
-        )?.pressure;
-        if (closestFloor.floorId === currentFloorId || currentPressure === undefined) {
+        );
+        if (closestFloor.floorId === currentFloorId || !currentFloor) {
+          // Allow small sensor/weather drift to settle while the reading still
+          // clearly belongs to the current floor. Stop adapting near a change.
+          if (currentFloor && Math.abs(measuredPressure - currentFloor.pressure) < 0.15 && stableForFloor(currentFloor)) {
+            // Preserve the previous drift rate per second at faster sensor rates.
+            const driftGain = 1 - Math.exp(-0.0609 * Math.min(elapsed, 1));
+            baselinePressure += driftGain * (measuredPressure - currentFloor.pressure);
+          }
           candidateFloorId = null;
           candidateSamples = 0;
+          candidateSince = null;
           return;
         }
 
         const closestError = Math.abs(measuredPressure - closestFloor.pressure);
-        const currentError = Math.abs(measuredPressure - currentPressure);
+        const currentError = Math.abs(measuredPressure - currentFloor.pressure);
         const nextClosestError = Math.min(...expectedPressures
           .filter((floor) => floor.floorId !== closestFloor.floorId)
           .map((floor) => Math.abs(measuredPressure - floor.pressure)));
-        // Recorded Unity Hall windows varied by up to about 0.15 hPa from
-        // their calibrated floor; reject readings farther from every floor.
-        if (closestError > 0.17 || currentError - closestError < 0.18 ||
-            nextClosestError - closestError < 0.18 ||
-            Math.max(...samples) - Math.min(...samples) > 0.15) {
+        // Shift the recorded low/high range by the known starting floor. The
+        // starting reading can itself lie anywhere within its recorded range.
+        const stats = [closestFloor.lowDeltaHpa, closestFloor.highDeltaHpa,
+          closestFloor.varianceHpa2, startingPressureFloor.lowDeltaHpa,
+          startingPressureFloor.highDeltaHpa, startingPressureFloor.varianceHpa2];
+        let low = -0.22, high = 0.22;
+        if (stats.every((value) => value != null && Number.isFinite(value)) &&
+            closestFloor.varianceHpa2! >= 0 && startingPressureFloor.varianceHpa2! >= 0) {
+          // The recordings come from one visit; HVAC and device differences
+          // can shift a floor outside the observed sample extremes.
+          const allowance = 0.1 + 0.5 * Math.sqrt(closestFloor.varianceHpa2! + startingPressureFloor.varianceHpa2!);
+          low = Math.min(-0.1, closestFloor.lowDeltaHpa! - startingPressureFloor.highDeltaHpa! - allowance);
+          high = Math.max(0.1, closestFloor.highDeltaHpa! - startingPressureFloor.lowDeltaHpa! + allowance);
+        }
+        const delta = measuredPressure - closestFloor.pressure;
+        if (delta < low || delta > high || currentError - closestError < 0.08 ||
+            nextClosestError - closestError < 0.08 ||
+            !stableForFloor(closestFloor)) {
           candidateFloorId = null;
           candidateSamples = 0;
+          candidateSince = null;
           return;
         }
 
@@ -379,9 +436,13 @@ export default function LocationMap({
         } else {
           candidateFloorId = closestFloor.floorId;
           candidateSamples = 1;
+          candidateSince = sampleTime;
         }
-        // Require six seconds of consistent readings before changing the map.
-        if (candidateSamples >= 12) setFloorPlan(closestFloor.floorId);
+        // Wait for both consecutive samples and a short time span, so a fast
+        // sensor cannot switch floors on a burst or a single pressure spike.
+        if (candidateSamples >= 3 && candidateSince !== null && sampleTime - candidateSince >= 400) {
+          setFloorPlan(closestFloor.floorId);
+        }
       });
     }).catch((sensorError) => {
       if (active) console.error(`Failed to start the ${indoor.buildingName} barometer:`, sensorError);
@@ -396,7 +457,8 @@ export default function LocationMap({
     route?.indoor?.roomId,
     route?.indoor?.entryNodeId,
     route?.indoor?.entryFloorId,
-    route?.indoor?.startFloorId,
+    // A reroute updates startFloorId after a detected floor change. Keeping the
+    // existing baseline avoids calibrating on a staircase or in an elevator.
   ]);
 
   useEffect(() => {
@@ -698,6 +760,11 @@ export default function LocationMap({
           } else if (data === "INDOOR_ROUTE_ACTIVE") {
             indoorNavigationActiveRef.current = true;
             indoorPositionCallbackRef.current?.(true, indoorFloorRef.current ?? route?.indoor?.entryFloorId);
+            if (indoorFloorRef.current) {
+              webViewRef.current?.injectJavaScript(
+                `if (window.setIndoorFloor) window.setIndoorFloor(${JSON.stringify(indoorFloorRef.current)}); true;`,
+              );
+            }
           } else if (data === "INDOOR_ROUTE_INACTIVE") {
             indoorNavigationActiveRef.current = false;
             indoorPositionCallbackRef.current?.(false);

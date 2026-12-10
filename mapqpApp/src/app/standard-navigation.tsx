@@ -292,7 +292,7 @@ export default function Home() {
                 showsVerticalScrollIndicator
               >
                 {upcomingSteps.map((step, index) => {
-                  const distance = getDistanceToStepPoint(
+                  const distance = index === 0 && route.indoor && step.instruction === "Arrive at destination" ? distToNextStepMeters : getDistanceToStepPoint(
                     route.geometry,
                     currentRouteIndex,
                     step.pointIndex,

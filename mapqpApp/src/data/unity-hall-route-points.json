@@ -7196,23 +7196,53 @@
     "floors": [
       {
         "floorId": "floor-1",
-        "relativePressureHpa": 0
+        "relativePressureHpa": 0,
+        "sampleCount": 516,
+        "varianceHpa2": 0.000558383,
+        "lowDeltaHpa": -0.07517686,
+        "highDeltaHpa": 0.052752827,
+        "windowRangeP95Hpa": 0.085876465,
+        "windowVarianceP95Hpa2": 0.00058613
       },
       {
         "floorId": "floor-2",
-        "relativePressureHpa": 0.522836830
+        "relativePressureHpa": 0.522836830,
+        "sampleCount": 525,
+        "varianceHpa2": 0.006193228,
+        "lowDeltaHpa": -0.17923212,
+        "highDeltaHpa": 0.097012998,
+        "windowRangeP95Hpa": 0.107788086,
+        "windowVarianceP95Hpa2": 0.000950409
       },
       {
         "floorId": "floor-3",
-        "relativePressureHpa": 0.953203396
+        "relativePressureHpa": 0.953203396,
+        "sampleCount": 559,
+        "varianceHpa2": 0.000859345,
+        "lowDeltaHpa": -0.07717366,
+        "highDeltaHpa": 0.062230637,
+        "windowRangeP95Hpa": 0.050842285,
+        "windowVarianceP95Hpa2": 0.000243938
       },
       {
         "floorId": "floor-4",
-        "relativePressureHpa": 1.456743178
+        "relativePressureHpa": 1.456743178,
+        "sampleCount": 539,
+        "varianceHpa2": 0.003002052,
+        "lowDeltaHpa": -0.135889736,
+        "highDeltaHpa": 0.146703037,
+        "windowRangeP95Hpa": 0.126464844,
+        "windowVarianceP95Hpa2": 0.001506283
       },
       {
         "floorId": "floor-5",
-        "relativePressureHpa": 2.119278523
+        "relativePressureHpa": 2.119278523,
+        "sampleCount": 803,
+        "varianceHpa2": 0.001332355,
+        "lowDeltaHpa": -0.08980947,
+        "highDeltaHpa": 0.099094339,
+        "windowRangeP95Hpa": 0.061828613,
+        "windowVarianceP95Hpa2": 0.000336906
       }
     ]
   }

@@ -30,7 +30,9 @@ type IndoorFloor = {
   };
 };
 type IndoorPressureProfile = {
-  floors: { floorId: string; relativePressureHpa: number }[];
+  floors: { floorId: string; relativePressureHpa: number; sampleCount?: number;
+    varianceHpa2?: number; lowDeltaHpa?: number; highDeltaHpa?: number;
+    windowRangeP95Hpa?: number; windowVarianceP95Hpa2?: number }[];
 };
 type IndoorRouteData = {
   schemaVersion: number;

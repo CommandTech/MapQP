@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const ts = require('typescript');
 const { test } = require('node:test');
 
 function createMap() {
@@ -76,6 +77,34 @@ test('a route starting indoors opens the chosen floor without approaching an ent
   assert.equal(context.indoorOverlayActivated, true);
   assert.equal(context.indoorFloorId, '4');
   assert.ok(messages.includes('INDOOR_ROUTE_ACTIVE'));
+});
+
+test('a reloaded map restores the detected floor when indoor navigation activates', () => {
+  const { context, route } = createMap();
+  route.floors.push({ ...route.floors[0], id: '2', label: 'Floor 2' });
+  route.requiresEntry = false;
+  context.window.setIndoorNavigation(route, { 1: 'floor-1', 2: 'floor-2' });
+  assert.equal(context.indoorFloorId, '1');
+
+  const filename = path.join(__dirname, '../src/components/location-map.tsx');
+  const source = ts.createSourceFile(filename, fs.readFileSync(filename, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let activeHandler;
+  function visit(node) {
+    if (ts.isIfStatement(node) && node.expression.getText(source) === 'data === "INDOOR_ROUTE_ACTIVE"') {
+      activeHandler = node.thenStatement.getText(source);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  assert.ok(activeHandler);
+  const reported = [];
+  vm.runInNewContext(ts.transpileModule(activeHandler, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText, {
+    indoorNavigationActiveRef: { current: false }, indoorFloorRef: { current: '2' },
+    indoorPositionCallbackRef: { current: (active, floor) => reported.push([active, floor]) },
+    route: { indoor: route }, webViewRef: { current: { injectJavaScript: code => vm.runInNewContext(code, context) } },
+  });
+  assert.deepEqual(reported, [[true, '2']]);
+  assert.equal(context.indoorFloorId, '2');
 });
 
 test('reports only loaded floor plans and clears the indicator when they disappear', () => {
@@ -199,6 +228,54 @@ test('changing floors preserves the indoor zoom until the plan is unavailable', 
   context.window.setIndoorNavigation(route, { 1: 'floor-1' });
   assert.equal(context.indoorOverlay, null);
   assert.deepEqual([map.minZoom, map.maxZoom, map.zoom], [0, 19, 19]);
+});
+
+test('a detected elevator ride switches the visible floor plan to floor five', async () => {
+  const { context, route } = createMap();
+  const recorded = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/data/unity-hall-route-points.json'), 'utf8')).pressureProfile;
+  route.floors = recorded.floors.map(floor => ({ ...route.floors[0], id: floor.floorId }));
+  route.entryFloorId = 'floor-1';
+  route.destinationFloorId = 'floor-5';
+  route.pressureProfile = recorded;
+  route.requiresEntry = false;
+  const images = Object.fromEntries(route.floors.map(floor => [floor.id, floor.id]));
+  context.window.setIndoorNavigation(route, images);
+  assert.equal(context.indoorOverlay._image.src, 'floor-1');
+
+  const filename = path.join(__dirname, '../src/components/location-map.tsx');
+  const source = ts.createSourceFile(filename, fs.readFileSync(filename, 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let effect;
+  function visit(node) {
+    if (ts.isCallExpression(node) && node.expression.getText(source) === 'useEffect' &&
+        node.arguments[0]?.getText(source).includes('Barometer.isAvailableAsync')) effect = node.arguments[0].getText(source);
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  assert.ok(effect);
+  let listener;
+  const changes = [];
+  const effectContext = {
+    route: { indoor: route }, indoorNavigationActiveRef: { current: true },
+    indoorFloorRef: { current: 'floor-1' }, indoorPositionCallbackRef: { current: (_active, floor) => changes.push(floor) },
+    currentPositionRef: { current: { latitude: 1, longitude: 1 } }, indoorPreferencesRef: { current: {} },
+    getIndoorFloorRouteGeometry: () => [],
+    webViewRef: { current: { injectJavaScript: script => vm.runInNewContext(script, context) } },
+    Barometer: { isAvailableAsync: async () => true, setUpdateInterval() {}, addListener(callback) {
+      listener = callback; return { remove() {} };
+    } }, console,
+  };
+  const cleanup = vm.runInNewContext(ts.transpileModule(`(${effect})()`, {
+    compilerOptions: { target: ts.ScriptTarget.ES2020 },
+  }).outputText, effectContext);
+  await Promise.resolve();
+  let timestamp = 0;
+  const sample = pressure => listener({ pressure, timestamp: timestamp += 0.2 });
+  for (let i = 0; i < 20; i++) sample(1000);
+  for (let i = 1; i <= 12; i++) sample(1000 - 1.88 * i / 12);
+  for (let i = 0; i < 30; i++) sample(998.12);
+  assert.deepEqual(changes, ['floor-5']);
+  assert.equal(context.indoorOverlay._image.src, 'floor-5');
+  cleanup();
 });
 
 test('replanning the same indoor journey keeps the detected floor and updates its path', () => {

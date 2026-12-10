@@ -14,6 +14,7 @@
         "NSSpeechRecognitionUsageDescription": "Allow $(PRODUCT_NAME) to use speech recognition for finding WPI buildings.",
         "NSMicrophoneUsageDescription": "Allow $(PRODUCT_NAME) to access your microphone for voice search.",
         "NSLocationWhenInUseUsageDescription": "Allow $(PRODUCT_NAME) to use your precise location for campus routing.",
+        "NSMotionUsageDescription": "Allow $(PRODUCT_NAME) to use the barometer to detect floor changes during indoor navigation.",
         "NSPhotoLibraryUsageDescription": "This should not be requested..."
       }
     },

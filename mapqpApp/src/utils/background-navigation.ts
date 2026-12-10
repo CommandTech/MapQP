@@ -52,7 +52,9 @@ if (Platform.OS !== "web") {
     let route: BackgroundRoute = JSON.parse(saved);
     if (Date.now() > route.expiresAt) { await stop(); return; }
     const location = data.locations[data.locations.length - 1];
-    if (Date.now() - location.timestamp > 30000 || (location.coords.accuracy ?? Infinity) > 30) return;
+    // Indoor fixes often have a larger uncertainty radius after entering a building.
+    const maxAccuracy = route.indoor && route.indoorEntryReached ? 60 : 30;
+    if (Date.now() - location.timestamp > 30000 || (location.coords.accuracy ?? Infinity) > maxAccuracy) return;
     if (AppState.currentState !== "active") {
       route = await updateBackgroundRoute(route, { ...location.coords, timestamp: location.timestamp });
       // Exit can be requested natively while a replacement route is calculated.

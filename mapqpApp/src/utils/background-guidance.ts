@@ -68,10 +68,10 @@ export function getBackgroundGuidance(route: BackgroundRoute, lat: number, lng: 
   }
   const progress = total > 0 ? Math.max(0, Math.min(100, completed / total * 100)) : 0;
   const presentation = {
-    progress,
+    progress: route.indoor ? Math.min(progress, 99) : progress,
     arrivalTime: Date.now() + (route.duration ?? total / 1.4) * (1 - progress / 100) * 1000,
   };
-  if (nearest > 30) return { ...presentation, maneuver: "off-route", key: "off-route",
+  if (nearest > 20) return { ...presentation, maneuver: "off-route", key: "off-route",
     body: route.indoor ? "Open the app to update your route."
       : route.rerouteFailed ? "Unable to find a route with your routing preferences. Retrying automatically."
       : "Recalculating your route…", arrived: false };
@@ -86,6 +86,10 @@ export function getBackgroundGuidance(route: BackgroundRoute, lat: number, lng: 
   }
   const step = route.steps.find(s => s.pointIndex > segment);
   if (!step) return { ...presentation, maneuver: "straight", key: "continue", body: "Continue towards your destination.", arrived: false };
+  if (route.indoor && step.instruction.toLowerCase().includes("arrive")) {
+    return { ...presentation, maneuver: "straight", key: "indoor-room",
+      body: "Continue toward the room. Open the app to check your floor.", arrived: false };
+  }
   let meters = distance(route.geometry[segment], route.geometry[segment + 1]) * (1 - fraction);
   for (let i = segment + 1; i < step.pointIndex; i++) meters += distance(route.geometry[i], route.geometry[i + 1]);
   const stage = meters <= 10 ? "now" : meters <= (route.guidanceDistance ?? 30) ? "near" : "ahead";

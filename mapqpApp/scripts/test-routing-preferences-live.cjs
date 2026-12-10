@@ -161,17 +161,57 @@ function navigationHarness({ mode = 'standard', reader = false, routing, indoorR
       inject('currentRouteIndex', index);
       await flush();
     },
-    async location(latitude, longitude) {
-      now += 1000;
+    async location(latitude, longitude, elapsed = 1000, accuracy = 2) {
+      now += elapsed;
       const watch = positions.filter(item => !item.removed).at(-1);
       assert.ok(watch, 'active location watcher');
-      watch.callback({ coords: { latitude, longitude, accuracy: 2, heading: 90, speed: 1 }, timestamp: now });
+      watch.callback({ coords: { latitude, longitude, accuracy, heading: 90, speed: 1 }, timestamp: now });
       await flush();
     },
     async heading(degrees) { inject('currentHeading', degrees); now += 9000; await flush(); },
     async finish() { h.spoken.at(-1).options.onDone(); await flush(); },
   };
 }
+
+test('foreground rerouting reacts to two distinct accurate fixes just over ten meters away', async () => {
+  const calls = [];
+  const n = navigationHarness({ routing: async (...args) => calls.push(args) });
+  await n.start();
+  assert.equal(calls.length, 1);
+  await n.location(0.000108, 0.00045);
+  assert.equal(calls.length, 1);
+  await n.location(0.000108, 0.00045, 0);
+  assert.equal(calls.length, 1, 'a repeated fix must not trigger rerouting');
+  await n.location(0.000108, 0.00045);
+  assert.equal(calls.length, 2);
+});
+
+test('indoor arrival waits for both the room position and detected destination floor', async () => {
+  const room = [0.001, 0.001];
+  const n = navigationHarness({ preferences: { turnVibration: false }, indoorRouting: (_building, _room, _entrance, _avoidStairs, offset) => ({
+    geometry: [[0.0009, 0.0009], room],
+    navigationPath: [{ coordinate: [0.0009, 0.0009] }, { coordinate: room }],
+    distance: 20, duration: 10,
+    destination: { latitude: room[0], longitude: room[1], label: 'Room 454' },
+    indoor: { buildingId: 'unity-hall', roomId: 'floor-4-room-454', entryNodeId: 'entry',
+      entryPointIndex: offset - 1, entryFloorId: 'floor-1', destinationFloorId: 'floor-4',
+      floorChanges: [{ pointIndex: offset - 1, floorId: 'floor-4' }], directions: [], requiresEntry: false, floors: [] },
+  }) });
+  await n.start();
+  await n.location(room[0], room[1]);
+  assert.equal(n.h.spoken.some(item => /^You have arrived/.test(item.text)), false);
+  assert.equal(n.haptics.length, 0);
+  // Move away before the floor is detected: the route may snap to its end,
+  // but arrival must use the unsnapped position.
+  await n.location(room[0] + 0.00009, room[1], 21000);
+  n.result.onIndoorPositionChange(true, 'floor-4');
+  await n.flush();
+  assert.equal(n.h.spoken.some(item => /^You have arrived/.test(item.text)), false);
+  assert.equal(n.haptics.length, 0);
+  await n.location(room[0], room[1], 21000);
+  assert.equal(n.h.spoken.some(item => /^You have arrived/.test(item.text)), true);
+  assert.equal(n.haptics.length, 1);
+});
 
 test('routing preference changes replan the active destination from the latest position', async () => {
   const calls = [];

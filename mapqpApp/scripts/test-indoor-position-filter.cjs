@@ -26,6 +26,14 @@ const metersPerDegree = 111195;
 const sample = (meters, timestamp) => ({ latitude: 42 + meters / metersPerDegree, longitude: -71, accuracy: 15, timestamp });
 const meters = (position) => (position.latitude - 42) * metersPerDegree;
 
+test('initial indoor fixes allow a larger uncertainty radius than outdoor fixes', () => {
+  const fix = accuracy => ({ ...sample(0, 0), accuracy });
+  assert.equal(filter(fix(21), { current: null }, false), null);
+  assert.ok(filter(fix(60), { current: null }, true));
+  assert.equal(filter(fix(61), { current: null }, true), null);
+  assert.ok(filter(fix(20), { current: null }, false));
+});
+
 function walk(interval, indoor) {
   const state = { current: null };
   let result;

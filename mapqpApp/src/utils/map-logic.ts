@@ -86,7 +86,7 @@ type RouteCandidate = WalkingRoute & {
 };
 
 const BASE_MAX_SAMPLE_AGE_MS = 20_000;
-const OFF_ROUTE_THRESHOLD_METERS = 15;
+const OFF_ROUTE_THRESHOLD_METERS = 10;
 const CAMPUS_CENTER = { latitude: 42.2744, longitude: -71.8075 };
 const LAST_LOCATION_STORAGE_KEY = "wpi_map_last_location";
 
@@ -230,7 +230,7 @@ function getClosestPointOnSegment(p: { lat: number; lng: number }, a: { lat: num
   return { lat, lng, distance: getDistanceFromLatLonInMeters(p.lat, p.lng, lat, lng) };
 }
 
-function snapToRouteGeometry(userLat: number, userLng: number, geometry: [number, number][], snapThresholdMeters = 12) {
+function snapToRouteGeometry(userLat: number, userLng: number, geometry: [number, number][], snapThresholdMeters = 6) {
   if (!geometry || geometry.length < 2) return { lat: userLat, lng: userLng, index: 0 };
   let bestPoint = { lat: userLat, lng: userLng };
   let minDistance = Infinity;
@@ -265,14 +265,31 @@ function routeProgressRange(route: RoutePlan, floorId?: string): { start: number
   return currentFloor === floorId ? { start, end: last } : { start: entry, end: entry };
 }
 
-function isUserOffRoute(userLat: number, userLng: number, geometry: [number, number][]): boolean {
+function isAtIndoorRoom(route: RoutePlan, location: Coordinates | null, floorId: string | undefined, now: number): boolean {
+  if (!route.indoor || !floorId || floorId !== route.indoor.destinationFloorId || !location ||
+      !Number.isFinite(location.latitude) || !Number.isFinite(location.longitude) ||
+      !Number.isFinite(location.timestamp) || now - location.timestamp > BASE_MAX_SAMPLE_AGE_MS ||
+      !Number.isFinite(route.destination.latitude) || !Number.isFinite(route.destination.longitude)) return false;
+  return getDistanceFromLatLonInMeters(location.latitude, location.longitude,
+    route.destination.latitude, route.destination.longitude) <= 5;
+}
+
+function isUserOffRoute(userLat: number, userLng: number, geometry: [number, number][], accuracy?: number | null): boolean {
   if (!geometry.length) return false;
-  return Math.min(...geometry.map(([lat, lng]) => getDistanceFromLatLonInMeters(userLat, userLng, lat, lng))) > OFF_ROUTE_THRESHOLD_METERS;
+  let distance = getDistanceFromLatLonInMeters(userLat, userLng, ...geometry[0]);
+  for (let i = 0; i < geometry.length - 1; i++) {
+    distance = Math.min(distance, getClosestPointOnSegment({ lat: userLat, lng: userLng },
+      { lat: geometry[i][0], lng: geometry[i][1] }, { lat: geometry[i + 1][0], lng: geometry[i + 1][1] }).distance);
+  }
+  // Allow a little extra room for imprecise fixes without making rerouting
+  // less responsive than the previous 15-meter limit.
+  const threshold = Number.isFinite(accuracy) ? Math.max(OFF_ROUTE_THRESHOLD_METERS, Math.min(15, accuracy!)) : OFF_ROUTE_THRESHOLD_METERS;
+  return distance > threshold;
 }
 
 function processAdvancedCoordinates(incomingSample: Coordinates, previousStateRef: React.MutableRefObject<KalmanState | null>, indoor = false): Coordinates | null {
   const accuracy = Math.max(incomingSample.accuracy || 2, 2);
-  if (accuracy > 20 && !previousStateRef.current) return null;
+  if (accuracy > (indoor ? 60 : 20) && !previousStateRef.current) return null;
   if (!previousStateRef.current) {
     previousStateRef.current = { lat: incomingSample.latitude, lng: incomingSample.longitude, variance: accuracy ** 2, timestamp: incomingSample.timestamp, consecutiveOutliers: 0 };
     return incomingSample;
@@ -431,6 +448,7 @@ export function useMapNavigation(buildings: Building[]) {
   const destinationBuildingRef = useRef(destinationBuilding);
   const isRouteCancelledRef = useRef(false);
   const offRouteCountRef = useRef(0);
+  const lastOffRouteFixRef = useRef(0);
   const motionFixRef = useRef<Coordinates | null>(null);
   const latestLocationRef = useRef<Coordinates | null>(null);
   const motionHeadingRef = useRef<number | undefined>(undefined);
@@ -860,7 +878,13 @@ export function useMapNavigation(buildings: Building[]) {
         if (newRouteIndex !== currentRouteIndexRef.current) setCurrentRouteIndex(newRouteIndex);
         if (!initialLocationSet.current) { setMapCenter({ latitude: displayLat, longitude: displayLng }); initialLocationSet.current = true; }
         if (routeGeometryRef.current && !isReroutingRef.current && destinationBuildingRef.current) {
-          if (isUserOffRoute(processed.latitude, processed.longitude, routeGeometryRef.current)) {
+          const activeRoute = activeRouteRef.current;
+          const range = activeRoute && indoorPositionRef.current ? routeProgressRange(activeRoute, indoorPositionRef.current.floorId)
+            : { start: 0, end: routeGeometryRef.current.length - 1 };
+          const currentGeometry = routeGeometryRef.current.slice(range.start, range.end + 1);
+          const offRoute = isUserOffRoute(processed.latitude, processed.longitude, currentGeometry, location.coords.accuracy);
+          if (offRoute && location.timestamp > lastOffRouteFixRef.current) {
+            lastOffRouteFixRef.current = location.timestamp;
             offRouteCountRef.current += 1;
             if (offRouteCountRef.current >= 2) {
               isReroutingRef.current = true;
@@ -870,7 +894,10 @@ export function useMapNavigation(buildings: Building[]) {
               }
               void planRouteRef.current(processed);
             }
-          } else offRouteCountRef.current = 0;
+          } else if (!offRoute) {
+            offRouteCountRef.current = 0;
+            lastOffRouteFixRef.current = 0;
+          }
         }
         setError("");
       });
@@ -1016,10 +1043,17 @@ export function useMapNavigation(buildings: Building[]) {
     }).catch(error => console.warn("Unable to restore background reroute", error));
     return () => { active = false; };
   }, [foreground, isFocused, navigationSpeech]);
-  const distToNextStepMeters = route && nextStep && coordinates ? getDistanceToStepPoint(route.geometry, safeRouteIndex, nextStep.pointIndex, coordinates.latitude, coordinates.longitude) : 0;
+  const routeDistanceToNextStep = route && nextStep && coordinates ? getDistanceToStepPoint(route.geometry, safeRouteIndex, nextStep.pointIndex, coordinates.latitude, coordinates.longitude) : 0;
+  const actualLocation = latestLocationRef.current;
+  const distToNextStepMeters = route?.indoor && nextStep?.instruction === "Arrive at destination" && actualLocation &&
+    Number.isFinite(actualLocation.latitude) && Number.isFinite(actualLocation.longitude)
+    ? Math.max(routeDistanceToNextStep, getDistanceFromLatLonInMeters(actualLocation.latitude, actualLocation.longitude,
+      route.destination.latitude, route.destination.longitude)) : routeDistanceToNextStep;
+  const arrivalConfirmed = !!route && nextStep?.instruction === "Arrive at destination" && !!coordinates &&
+    distToNextStepMeters <= 5 && (!route.indoor || isAtIndoorRoom(route, actualLocation, detectedIndoorFloor, Date.now()));
 
-  const currentGuidanceRef = useRef({ route, nextStep });
-  currentGuidanceRef.current = { route, nextStep };
+  const currentGuidanceRef = useRef({ route, nextStep, arrivalConfirmed });
+  currentGuidanceRef.current = { route, nextStep, arrivalConfirmed };
 
   // Moving to a different maneuver or route invalidates speech that described
   // the old one, even when a newer urgent threshold has not yet been reached.
@@ -1051,12 +1085,12 @@ export function useMapNavigation(buildings: Building[]) {
       const previous = spokenStagesRef.current[nextStep.pointIndex];
       const stages = initialSpeechStages(distToNextStepMeters, guidanceDistance);
       stages.haptics = previous?.haptics;
-      if (nextStep.instruction === "Arrive at destination" && distToNextStepMeters <= 5) stages.turn = arrivalSpeech || !arrivalVibration;
+      if (nextStep.instruction === "Arrive at destination") stages.turn = arrivalConfirmed && (arrivalSpeech || !arrivalVibration);
       spokenStagesRef.current[nextStep.pointIndex] = stages;
     }
     navigationSpeech.noteFocusGuidance();
     return true;
-  }, [startupReady, startupSession, routeDestinationBuilding, route, nextStep, distToNextStepMeters, guidanceDistance, arrivalSpeech, arrivalVibration, navigationSpeech]);
+  }, [startupReady, startupSession, routeDestinationBuilding, route, nextStep, distToNextStepMeters, arrivalConfirmed, guidanceDistance, arrivalSpeech, arrivalVibration, navigationSpeech]);
 
   // Recompute startup from current location once detection/recognition is ready.
   // No captured startup string waits through asynchronous detection or recording.
@@ -1071,7 +1105,7 @@ export function useMapNavigation(buildings: Building[]) {
         if (nextStep) {
           const stages = initialSpeechStages(distToNextStepMeters, guidanceDistance);
           stages.haptics = spokenStagesRef.current[nextStep.pointIndex]?.haptics;
-          if (nextStep.instruction === "Arrive at destination" && distToNextStepMeters <= 5) stages.turn = arrivalSpeech || !arrivalVibration;
+          if (nextStep.instruction === "Arrive at destination") stages.turn = arrivalConfirmed && (arrivalSpeech || !arrivalVibration);
           spokenStagesRef.current[nextStep.pointIndex] = stages;
         }
       }
@@ -1081,7 +1115,7 @@ export function useMapNavigation(buildings: Building[]) {
       ? `${formatDirectionInstruction(nextStep, directionStyle)} in ${formatDistance(distToNextStepMeters, distanceUnits)}`
       : `Route distance ${formatDistance(route.distance, distanceUnits)}`;
     const name = buildings.find((building) => building.id === routeDestinationBuilding)?.name ?? "your destination";
-    const accepted = isAudioMuted || (nextStep?.instruction === "Arrive at destination" && distToNextStepMeters <= 5 && !arrivalSpeech) || navigationSpeech.request(`Navigating to ${name}. ${instruction}.`,
+    const accepted = isAudioMuted || (arrivalConfirmed && !arrivalSpeech) || navigationSpeech.request(`Navigating to ${name}. ${instruction}.`,
       nextStep && distToNextStepMeters <= 5
         ? nextStep.instruction === "Arrive at destination" ? "arrival" : "urgent" : "startup",
       () => currentGuidanceRef.current.route === route && currentGuidanceRef.current.nextStep === nextStep);
@@ -1091,12 +1125,12 @@ export function useMapNavigation(buildings: Building[]) {
       if (nextStep && !isAudioMuted) {
         const stages = initialSpeechStages(distToNextStepMeters, guidanceDistance);
         stages.haptics = spokenStagesRef.current[nextStep.pointIndex]?.haptics;
-        if (nextStep.instruction === "Arrive at destination" && distToNextStepMeters <= 5) stages.turn = arrivalSpeech || !arrivalVibration;
+        if (nextStep.instruction === "Arrive at destination") stages.turn = arrivalConfirmed && (arrivalSpeech || !arrivalVibration);
         spokenStagesRef.current[nextStep.pointIndex] = stages;
       }
     }
   }, [isFocused, foreground, speechListening, readerStatus, readerEnabled, route, routeDestinationBuilding,
-    nextStep, distToNextStepMeters, directionStyle, distanceUnits, buildings, isAudioMuted, navigationSpeech, startupSession, guidanceDistance, arrivalSpeech, arrivalVibration]);
+    nextStep, distToNextStepMeters, arrivalConfirmed, directionStyle, distanceUnits, buildings, isAudioMuted, navigationSpeech, startupSession, guidanceDistance, arrivalSpeech, arrivalVibration]);
 
   useEffect(() => {
     if (!isFocused || !foreground || speechListening || isReroutingRef.current || navigationMode !== "accessibility") {
@@ -1137,7 +1171,7 @@ export function useMapNavigation(buildings: Building[]) {
     }
 
     if (isAudioMuted || (readerEnabled && startupSession && !startupSession.handled && !startupSession.cancelled)) return;
-    if (nextStep?.instruction === "Arrive at destination" && distToNextStepMeters <= 5) return;
+    if (arrivalConfirmed) return;
     if (diff <= 15 || diff >= 345) return;
 
     const now = Date.now();
@@ -1153,12 +1187,12 @@ export function useMapNavigation(buildings: Building[]) {
     if (navigationSpeech.request(orientationMessage, "optional")) {
       orientationPromptRef.current = { direction: promptDir, timestamp: now };
     }
-  }, [route, coordinates, currentHeading, currentRouteIndex, isAudioMuted, navigationMode, isFocused, foreground, speechListening, readerStatus, readerEnabled, nextStep, distToNextStepMeters, navigationSpeech, startupSession]);
+  }, [route, coordinates, currentHeading, currentRouteIndex, isAudioMuted, navigationMode, isFocused, foreground, speechListening, readerStatus, readerEnabled, nextStep, arrivalConfirmed, navigationSpeech, startupSession]);
 
-  const repeatGuidanceRef = useRef({ nextStep, distToNextStepMeters, distanceUnits, directionStyle });
+  const repeatGuidanceRef = useRef({ nextStep, distToNextStepMeters, distanceUnits, directionStyle, arrivalConfirmed });
   useEffect(() => {
-    repeatGuidanceRef.current = { nextStep, distToNextStepMeters, distanceUnits, directionStyle };
-  }, [nextStep, distToNextStepMeters, distanceUnits, directionStyle]);
+    repeatGuidanceRef.current = { nextStep, distToNextStepMeters, distanceUnits, directionStyle, arrivalConfirmed };
+  }, [nextStep, distToNextStepMeters, distanceUnits, directionStyle, arrivalConfirmed]);
 
   // Repeat only while idle; a stable interval reads the latest GPS distance.
   useEffect(() => {
@@ -1168,7 +1202,7 @@ export function useMapNavigation(buildings: Building[]) {
           (readerEnabled && startupSession && !startupSession.handled && !startupSession.cancelled)) return;
       const current = repeatGuidanceRef.current;
       if (!current.nextStep) return;
-      if (current.nextStep.instruction === "Arrive at destination" && current.distToNextStepMeters <= 5) return;
+      if (current.arrivalConfirmed) return;
       navigationSpeech.request(formatInstructionWithDistance(
         formatDirectionInstruction(current.nextStep, current.directionStyle),
         current.distToNextStepMeters, current.distanceUnits,
@@ -1200,20 +1234,21 @@ export function useMapNavigation(buildings: Building[]) {
       }
       return navigationSpeech.request(text, nextStep.instruction === "Arrive at destination" ? "arrival"
         : stage === "m25" ? "maneuver" : "urgent",
-        () => currentGuidanceRef.current.route === route && currentGuidanceRef.current.nextStep === nextStep);
+        () => currentGuidanceRef.current.route === route && currentGuidanceRef.current.nextStep === nextStep &&
+          (nextStep.instruction !== "Arrive at destination" || currentGuidanceRef.current.arrivalConfirmed));
     };
 
     if (nextStep.instruction === "Arrive at destination") {
       // Startup guidance can consume the speech stage; arrival vibration still
       // needs its own once-per-step marker, including when audio is muted.
-      if (distToNextStepMeters <= 5 && arrivalVibration && Platform.OS !== "web") {
+      if (arrivalConfirmed && arrivalVibration && Platform.OS !== "web") {
         const haptics = stages.haptics ??= {};
         if (!haptics.turn) {
           haptics.turn = true;
           void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => Vibration.vibrate(150));
         }
       }
-      if (distToNextStepMeters <= 5 && !stages.turn) {
+      if (arrivalConfirmed && !stages.turn) {
         const destinationName = route.destination?.label || "your destination";
         if (speakPrompt(`You have arrived at ${destinationName}`, "turn")) stages.turn = true;
       }
@@ -1229,7 +1264,7 @@ export function useMapNavigation(buildings: Building[]) {
     } else if (distToNextStepMeters <= 2 && !stages.turn) {
       if (speakPrompt(`${nextStepInstruction} now`, "turn")) stages.turn = true;
     }
-  }, [isFocused, foreground, speechListening, readerStatus, readerEnabled, route, nextStep, nextStepInstruction, coordinates, distToNextStepMeters, isAudioMuted, distanceUnits, guidanceDistance, arrivalSpeech, arrivalVibration, turnVibration, navigationSpeech, startupSession]);
+  }, [isFocused, foreground, speechListening, readerStatus, readerEnabled, route, nextStep, nextStepInstruction, coordinates, distToNextStepMeters, arrivalConfirmed, isAudioMuted, distanceUnits, guidanceDistance, arrivalSpeech, arrivalVibration, turnVibration, navigationSpeech, startupSession]);
 
   // Additive foreground invitation: leave arrival speech, haptics, thresholds
   // and route state above untouched. There is no speech-duration timeout.
@@ -1242,10 +1277,10 @@ export function useMapNavigation(buildings: Building[]) {
     if (!journey || journey.completed || surveyRouteJourneyRef.current !== journey ||
         !route || !coordinates || !nextStep || isRouteCancelledRef.current ||
         isReroutingRef.current || routeDestinationBuilding !== destinationBuildingRef.current ||
-        nextStep.instruction !== "Arrive at destination" || !Number.isFinite(distToNextStepMeters) || distToNextStepMeters > 5) return;
+        !arrivalConfirmed) return;
     journey.completed = true;
     setSurveyVisible(true);
-  }, [isFocused, foreground, route, coordinates, nextStep, distToNextStepMeters,
+  }, [isFocused, foreground, route, coordinates, nextStep, arrivalConfirmed,
     routeDestinationBuilding, speechListening, pickerDismissed, routeAlternative]);
 
   return {

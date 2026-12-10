@@ -78,3 +78,15 @@ test('hybrid off-route guidance asks the user to reopen the app', () => {
   const hybrid = { ...route, indoor: { entryPointIndex: 1, buildingName: 'Unity Hall', entryFloorId: '1', destinationFloorId: '2' } };
   assert.match(guidance(hybrid, 42.005, -71).body, /Open the app/);
 });
+
+test('background indoor guidance never announces arrival or completion without a floor fix', () => {
+  const hybrid = { ...route, indoorEntryReached: true,
+    indoor: { entryPointIndex: 1, buildingName: 'Unity Hall', entryFloorId: '1', destinationFloorId: '2' } };
+  for (const longitude of [-70.999, -70.99915]) {
+    const result = guidance(hybrid, 42.001, longitude);
+    assert.equal(result.arrived, false);
+    assert.notEqual(result.maneuver, 'arrive');
+    assert.doesNotMatch(result.body, /arriv/i);
+    assert.ok(result.progress < 100);
+  }
+});

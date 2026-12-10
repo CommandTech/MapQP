@@ -99,6 +99,22 @@ test('resync preserves the reached entrance for the same hybrid journey', async 
   assert.equal(JSON.parse(h.saved).indoorEntryReached, false);
 });
 
+test('background navigation accepts less accurate fixes only after entering an indoor route', async () => {
+  const h = harness();
+  h.route.indoor = { entryPointIndex: 1, buildingName: 'Unity Hall', entryFloorId: '1', destinationFloorId: '2' };
+  await h.api.syncBackgroundNavigation(h.route);
+  const initialUpdates = h.updates.length;
+  await h.fix(42.0002, -71, 45);
+  assert.equal(h.updates.length, initialUpdates);
+
+  await h.api.syncBackgroundNavigation({ ...h.route, indoorEntryReached: true });
+  const indoorUpdates = h.updates.length;
+  await h.fix(42.001, -70.9995, 60);
+  assert.equal(h.updates.length, indoorUpdates + 1);
+  await h.fix(42.001, -70.9995, 61);
+  assert.equal(h.updates.length, indoorUpdates + 1);
+});
+
 test('battery saver stops background GPS, clears notifications and ignores subsequent fixes', async () => {
   const h = harness();
   await h.api.syncBackgroundNavigation(h.route);

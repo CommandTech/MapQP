@@ -78,6 +78,17 @@ test('noisy, repeated and isolated off-route fixes do not recalculate', async ()
   assert.equal(h.requests.length, 0);
 });
 
+test('background navigation reroutes after two distinct fixes about 25 meters from the route', async () => {
+  const h = harness();
+  await h.api.saveBackgroundRoutingGraph();
+  const fix = () => h.fix({ longitude: -70.9997 });
+  await h.api.updateBackgroundRoute(h.route, fix());
+  assert.equal(h.requests.length, 0);
+  h.tick();
+  await h.api.updateBackgroundRoute(h.route, fix());
+  assert.equal(h.requests.length, 1);
+});
+
 test('background rerouting passes the moving GPS heading to the router', async () => {
   const h = harness();
   await h.api.saveBackgroundRoutingGraph();
