@@ -101,11 +101,12 @@ export class NavigationSpeech {
     this.politeAnnouncement("");
   }
 
-  clearGuidance() {
-    const feedback = this.pending?.kind === "feedback" ? this.pending : null;
-    if (this.active?.kind !== "feedback") this.interrupt();
-    this.pending = feedback;
-    this.politeAnnouncement("");
+  clearGuidance(preserveArrival = false) {
+    const keep = (prompt: Prompt | null) => prompt?.kind === "feedback" || (preserveArrival && prompt?.kind === "arrival");
+    const pending = keep(this.pending) ? this.pending : null;
+    if (!keep(this.active)) this.interrupt();
+    this.pending = pending;
+    if (!preserveArrival) this.politeAnnouncement("");
     this.flush();
   }
 

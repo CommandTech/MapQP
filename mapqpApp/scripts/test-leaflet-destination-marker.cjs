@@ -119,6 +119,29 @@ test('hybrid updates draw the outdoor leg and reuse the marker when the indoor f
   assert.equal(marker.opacity, 0);
 });
 
+test('an indoor-start route shows the entrance rather than its origin when the floor map is hidden', () => {
+  const h = harness();
+  h.context.refreshIndoorOverlay = () => {};
+  const indoorStart = {
+    geometry: [[42.01, -71.01], [42.02, -71.02]],
+    destination: { latitude: 42.02, longitude: -71.02 },
+    indoor: { requiresEntry: false, entryPointIndex: 0, entryPoint: { latitude: 42.03, longitude: -71.03 } },
+  };
+  h.context.window.updateMap(42.01, -71.01, 2, indoorStart);
+  const marker = h.created[0];
+  assert.deepEqual(JSON.parse(JSON.stringify(marker.coords)), [42.03, -71.03]);
+  h.context.indoorOverlayActivated = true;
+  h.context.indoorOverlay = { _failed: false };
+  h.context.indoorRouteData = { destinationFloorId: '1' };
+  h.context.indoorFloorId = '1';
+  h.context.window.updateMap(42.01, -71.01, 2, indoorStart);
+  assert.deepEqual(JSON.parse(JSON.stringify(marker.coords)), [42.02, -71.02]);
+  h.context.indoorOverlayActivated = false;
+  h.context.indoorOverlay = null;
+  h.context.updateRouteDestinationMarker();
+  assert.deepEqual(JSON.parse(JSON.stringify(marker.coords)), [42.03, -71.03]);
+});
+
 for (const accessibilityMode of [false, true]) {
   test(`${accessibilityMode ? 'accessible' : 'standard'} map controls stay available without explicit startup focus`, () => {
     const h = harness();

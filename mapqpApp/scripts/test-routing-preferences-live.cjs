@@ -173,16 +173,16 @@ function navigationHarness({ mode = 'standard', reader = false, routing, indoorR
   };
 }
 
-test('foreground rerouting reacts to two distinct accurate fixes just over ten meters away', async () => {
+test('foreground rerouting reacts to two distinct accurate fixes about eight meters away', async () => {
   const calls = [];
   const n = navigationHarness({ routing: async (...args) => calls.push(args) });
   await n.start();
   assert.equal(calls.length, 1);
-  await n.location(0.000108, 0.00045);
+  await n.location(0.000077, 0.00045);
   assert.equal(calls.length, 1);
-  await n.location(0.000108, 0.00045, 0);
+  await n.location(0.000077, 0.00045, 0);
   assert.equal(calls.length, 1, 'a repeated fix must not trigger rerouting');
-  await n.location(0.000108, 0.00045);
+  await n.location(0.000077, 0.00045);
   assert.equal(calls.length, 2);
 });
 
@@ -201,6 +201,7 @@ test('indoor arrival waits for both the room position and detected destination f
   await n.location(room[0], room[1]);
   assert.equal(n.h.spoken.some(item => /^You have arrived/.test(item.text)), false);
   assert.equal(n.haptics.length, 0);
+  assert.ok(n.result.route, 'arrival without the destination floor leaves the route active');
   // Move away before the floor is detected: the route may snap to its end,
   // but arrival must use the unsnapped position.
   await n.location(room[0] + 0.00009, room[1], 21000);
@@ -208,9 +209,13 @@ test('indoor arrival waits for both the room position and detected destination f
   await n.flush();
   assert.equal(n.h.spoken.some(item => /^You have arrived/.test(item.text)), false);
   assert.equal(n.haptics.length, 0);
+  assert.ok(n.result.route, 'arrival away from the room leaves the route active');
   await n.location(room[0], room[1], 21000);
   assert.equal(n.h.spoken.some(item => /^You have arrived/.test(item.text)), true);
   assert.equal(n.haptics.length, 1);
+  assert.equal(n.result.route, null);
+  assert.equal(n.result.destinationBuilding, '');
+  assert.equal(n.result.routeSteps.length, 0);
 });
 
 test('routing preference changes replan the active destination from the latest position', async () => {
@@ -427,6 +432,46 @@ test('a new room route started inside uses the chosen floor and skips the outdoo
   assert.equal(indoorCalls[0][2], 'floor-4');
   assert.equal(indoorCalls[0][3].latitude, 0.00095);
   assert.equal(n.result.route.indoor.requiresEntry, false);
+});
+
+test('leaving the building immediately replans an indoor-start route outdoors', async () => {
+  const outdoorCalls = [], indoorCalls = [];
+  const n = navigationHarness({
+    nearbyIndoorStart: () => ({ buildingName: 'Unity Hall', entranceNodeId: 'entry', floors: [{ id: 'floor-4', label: 'Floor 4' }] }),
+    alert: (_title, _message, buttons) => buttons.find(button => button.text === 'Inside' || button.text === 'Floor 4').onPress(),
+    routing: async (...args) => { outdoorCalls.push(args); },
+    indoorFloorRouting: (...args) => {
+      indoorCalls.push(args);
+      const origin = args[3], geometry = [[origin.latitude, origin.longitude], [0.001, 0.001]];
+      return { geometry, navigationPath: geometry.map(coordinate => ({ coordinate })), distance: 10, duration: 5,
+        destination: { latitude: 0.001, longitude: 0.001, label: 'Room 454' },
+        indoor: { buildingId: 'unity-hall', roomId: 'floor-4-room-454', entryNodeId: 'entry', entryPointIndex: 0,
+          requiresEntry: false, startFloorId: 'floor-4', entryFloorId: 'floor-1', destinationFloorId: 'floor-4', directions: [] } };
+    },
+    indoorRouting: (_building, _room, _entrance, _avoidStairs, offset) => ({
+      geometry: [[0.0009, 0.0009], [0.001, 0.001]],
+      navigationPath: [{ coordinate: [0.0009, 0.0009] }, { coordinate: [0.001, 0.001] }],
+      distance: 20, duration: 10,
+      destination: { latitude: 0.001, longitude: 0.001, label: 'Room 454' },
+      indoor: { buildingId: 'unity-hall', roomId: 'floor-4-room-454', entryNodeId: 'entry', entryPointIndex: offset - 1,
+        directions: [], entryFloorId: 'floor-1', destinationFloorId: 'floor-4' },
+    }),
+  });
+  await n.start(0.00095, 0.00096);
+  n.result.onIndoorPositionChange(true, 'floor-4');
+  await n.location(0.00095, 0.00096);
+  assert.equal(outdoorCalls.length, 0);
+  // The exit must supersede an indoor floor replan already in progress.
+  n.result.onIndoorPositionChange(true, 'floor-5');
+  n.result.onIndoorPositionChange(false);
+  n.result.onIndoorBuildingExit();
+  await n.flush();
+  assert.equal(outdoorCalls.length, 1);
+  assert.equal(indoorCalls.length, 2);
+  assert.equal(outdoorCalls[0][0].latitude, 0.00095);
+  assert.equal(outdoorCalls[0][0].longitude, 0.00096);
+  assert.notEqual(n.result.route.indoor.requiresEntry, false);
+  assert.ok(n.result.routeSteps.some(step => /enter the building/i.test(step.instruction)));
 });
 
 test('changing settings dismisses a stale alternative and replans under the new policy', async () => {

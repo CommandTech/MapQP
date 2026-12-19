@@ -141,6 +141,7 @@ export default function Home() {
     startupSession, startupReady, onStartupHandoff, onPickerTransition,
     handleRecenter,
     onIndoorPositionChange,
+    onIndoorBuildingExit,
     setShowRecenter,
   } = useMapNavigation(buildings);
 
@@ -405,9 +406,11 @@ export default function Home() {
             speed={coordinates?.speed}
             positionHeading={coordinates?.heading}
             positionTimestamp={coordinates?.timestamp}
+            indoorPresenceFix={coordinates?.indoorPresenceFix}
             heading={currentHeading}
             route={route}
             onIndoorPositionChange={onIndoorPositionChange}
+            onIndoorBuildingExit={onIndoorBuildingExit}
             directionsExpanded={directionsExpanded}
             controlsTop={route ? summaryBottom + 12 : 132}
             controlsBottom={plannerHeight + keyboardHeight + recenterClearance}

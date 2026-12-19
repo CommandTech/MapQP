@@ -424,16 +424,25 @@ function findLocalWalkingRoute(
     ]);
   }
 
-  const distances = new Map<string, number>([[startId, 0]]);
+  // A node can be reached from different directions. Keep those approaches
+  // separate because the cost of the next turn depends on the incoming edge.
+  const stateKey = (previousId: string | null, currentId: string) => JSON.stringify([previousId, currentId]);
+  const startState = stateKey(null, startId);
+  const states = new Map<string, { previousId: string | null; currentId: string }>([
+    [startState, { previousId: null, currentId: startId }],
+  ]);
+  const distances = new Map<string, number>([[startState, 0]]);
   const previous = new Map<string, string>();
   const open = new RouteQueue();
-  open.push(startId, 0);
+  open.push(startState, 0);
+  let destinationState: string | undefined;
 
   for (let entry = open.pop(); entry; entry = open.pop()) {
-    const current = entry.nodeId;
-    // A shorter path may have queued a newer entry for the same node.
-    if (entry.distance !== distances.get(current)) continue;
-    if (current === destinationId) break;
+    const state = entry.nodeId;
+    const { previousId, currentId: current } = states.get(state)!;
+    // A shorter path may have queued a newer entry for the same approach.
+    if (entry.distance !== distances.get(state)) continue;
+    if (current === destinationId) { destinationState = state; break; }
 
     for (const edge of edges.get(current) ?? []) {
       if (!isEdgeAllowed(edge, preferences)) continue;
@@ -442,25 +451,37 @@ function findLocalWalkingRoute(
       const atOrigin = current === startId || distanceBetween(origin.latitude, origin.longitude,
         nodeById(current).latitude, nodeById(current).longitude) < 1;
       const turnCost = (atOrigin ? departurePenalty(origin, nodeById(edge.nodeId), travelHeading) : 0) +
-        backwardTravelPenalty(origin, nodeById(current), nodeById(edge.nodeId), travelHeading);
-      const nextDistance = (distances.get(current) ?? 0) + edge.distance + turnCost;
-      if (nextDistance < (distances.get(edge.nodeId) ?? Number.POSITIVE_INFINITY)) {
-        distances.set(edge.nodeId, nextDistance);
-        previous.set(edge.nodeId, current);
-        open.push(edge.nodeId, nextDistance);
+        backwardTravelPenalty(origin, nodeById(current), nodeById(edge.nodeId), travelHeading) +
+        (previousId ? walkingTurnPenalty(nodeById(previousId), nodeById(current), nodeById(edge.nodeId),
+          (edges.get(current) ?? []).filter(candidate => isEdgeAllowed(candidate, preferences)).length) : 0);
+      const currentNode = nodeById(current);
+      const nextNode = nodeById(edge.nodeId);
+      // Duplicate attachment points do not have a bearing. Carry the last
+      // meaningful approach through them instead of inventing a turn.
+      const nextPrevious = distanceBetween(currentNode.latitude, currentNode.longitude,
+        nextNode.latitude, nextNode.longitude) < 0.5 ? previousId : current;
+      const nextState = stateKey(nextPrevious, edge.nodeId);
+      const nextDistance = entry.distance + edge.distance + turnCost;
+      if (nextDistance < (distances.get(nextState) ?? Number.POSITIVE_INFINITY)) {
+        states.set(nextState, { previousId: nextPrevious, currentId: edge.nodeId });
+        distances.set(nextState, nextDistance);
+        previous.set(nextState, state);
+        open.push(nextState, nextDistance);
       }
     }
   }
 
-  if (!distances.has(destinationId)) {
+  if (!destinationState) {
     throw new Error("No local walking route was found between those locations.");
   }
 
   const path = [destinationId];
-  while (path[path.length - 1] !== startId) {
-    const parent = previous.get(path[path.length - 1]);
+  let state = destinationState;
+  while (state !== startState) {
+    const parent = previous.get(state);
     if (!parent) throw new Error("The local walking route is incomplete.");
-    path.push(parent);
+    state = parent;
+    path.push(states.get(state)!.currentId);
   }
   // Predecessors reconstruct from destination to origin; guidance follows travel order.
   path.reverse();
@@ -494,7 +515,7 @@ function findLocalWalkingRoute(
 
   return {
     geometry,
-    routingCost: distances.get(destinationId)!,
+    routingCost: distances.get(destinationState)!,
     navigationPath,
     distance,
     duration: distance / WALKING_SPEED_METERS_PER_SECOND,
@@ -521,6 +542,16 @@ export function getMotionHeading(fix: MotionFix, previous?: MotionFix | null): n
 function course(a: Pick<RoutePoint, "latitude" | "longitude">, b: Pick<RoutePoint, "latitude" | "longitude">) {
   return (Math.atan2((b.longitude - a.longitude) * Math.cos((a.latitude + b.latitude) * Math.PI / 360),
     b.latitude - a.latitude) * 180 / Math.PI + 360) % 360;
+}
+
+// A turn is worth a small amount of extra walking, not a hard prohibition.
+// Match the guidance thresholds so ordinary bends don't accumulate a penalty.
+function walkingTurnPenalty(previous: GraphNode, current: GraphNode, next: GraphNode, connectionCount: number) {
+  if (distanceBetween(previous.latitude, previous.longitude, current.latitude, current.longitude) < 0.5 ||
+      distanceBetween(current.latitude, current.longitude, next.latitude, next.longitude) < 0.5) return 0;
+  const angle = Math.abs((course(current, next) - course(previous, current) + 540) % 360 - 180);
+  if (angle <= 30 || (connectionCount <= 2 && angle < 50)) return 0;
+  return 5;
 }
 
 function departurePenalty(origin: RoutePoint, next: GraphNode, heading?: number | null) {

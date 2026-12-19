@@ -60,7 +60,7 @@ if (Platform.OS !== "web") {
       // Exit can be requested natively while a replacement route is calculated.
       if (await isNavigationExitRequested()) { await stop(); return; }
     }
-    const guidance = getBackgroundGuidance(route, location.coords.latitude, location.coords.longitude);
+    const guidance = getBackgroundGuidance(route, location.coords.latitude, location.coords.longitude, location.coords.accuracy);
     const title = guidance.arrived ? "You have arrived" : `Directions to ${route.destination}`;
     const updatedService = Platform.OS === "android" && !guidance.arrived
       ? await updateNavigationNotification(TASK, title, guidance.body, guidance) : false;

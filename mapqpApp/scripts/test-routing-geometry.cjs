@@ -10,6 +10,44 @@ vm.runInNewContext(ts.transpileModule(source, { compilerOptions: {
   module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020,
 } }).outputText, context);
 const { initRoutingGraph, routeBetween } = context.exports;
+const directionsContext = { exports: {} };
+vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/utils/navigation-directions.ts'), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText, directionsContext);
+
+test('prefers one turn near the entrance over a slightly shorter two-turn approach', async () => {
+  initRoutingGraph({ nodes: [
+    ['start', 0, 0], ['fork', 0, 0.0002], ['early', 0.0001, 0.0002],
+    ['late', -0.00001, 0.0008], ['entrance', 0.0001, 0.0008],
+  ], connections: { start: ['fork'], fork: ['early', 'late'], early: ['entrance'], late: ['entrance'] } }, []);
+  const route = await routeBetween({ latitude: 0, longitude: 0, label: 'Start' },
+    { latitude: 0.0001, longitude: 0.0008, label: 'Entrance' });
+  assert.ok(route.geometry.some(([lat, lng]) => lat === -0.00001 && lng === 0.0008));
+  assert.ok(!route.geometry.some(([lat, lng]) => lat === 0.0001 && lng === 0.0002));
+  assert.equal(directionsContext.exports.generateDirections(route.geometry, route.navigationPath)
+    .filter(step => /turn|slight/i.test(step.instruction)).length, 1);
+  assert.equal(route.duration, route.distance / 1.4);
+});
+
+test('keeps different approaches to a junction when a longer approach avoids a turn', async () => {
+  initRoutingGraph({ nodes: [
+    ['start', -0.0003, 0], ['junction', 0, 0.0003], ['approach', 0, 0.00029], ['end', 0, 0.0006],
+  ], connections: { start: ['junction', 'approach'], approach: ['junction'], junction: ['end'] } }, []);
+  const route = await routeBetween({ latitude: -0.0003, longitude: 0, label: 'Start' },
+    { latitude: 0, longitude: 0.0006, label: 'End' });
+  assert.ok(route.geometry.some(([lat, lng]) => lat === 0 && lng === 0.00029));
+});
+
+test('turn preference does not favor a substantially longer detour', async () => {
+  initRoutingGraph({ nodes: [
+    ['start', 0, 0], ['fork', 0, 0.0002], ['early', 0.0001, 0.0002],
+    ['late', -0.001, 0.0008], ['entrance', 0.0001, 0.0008],
+  ], connections: { start: ['fork'], fork: ['early', 'late'], early: ['entrance'], late: ['entrance'] } }, []);
+  const route = await routeBetween({ latitude: 0, longitude: 0, label: 'Start' },
+    { latitude: 0.0001, longitude: 0.0008, label: 'Entrance' });
+  assert.ok(route.geometry.some(([lat, lng]) => lat === 0.0001 && lng === 0.0002));
+  assert.ok(!route.geometry.some(([lat, lng]) => lat === -0.001 && lng === 0.0008));
+});
 
 test('near Unity the route can use the indoor connection without phantom map nodes', async () => {
   const points = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/data/route-points.json'), 'utf8'));

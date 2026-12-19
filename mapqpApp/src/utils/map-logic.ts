@@ -57,6 +57,7 @@ export type Coordinates = {
   heading: number | null;
   speed: number | null;
   timestamp: number;
+  indoorPresenceFix?: { latitude: number; longitude: number; accuracy: number | null; timestamp: number };
 };
 
 type KalmanState = {
@@ -86,7 +87,7 @@ type RouteCandidate = WalkingRoute & {
 };
 
 const BASE_MAX_SAMPLE_AGE_MS = 20_000;
-const OFF_ROUTE_THRESHOLD_METERS = 10;
+const OFF_ROUTE_THRESHOLD_METERS = 7;
 const CAMPUS_CENTER = { latitude: 42.2744, longitude: -71.8075 };
 const LAST_LOCATION_STORAGE_KEY = "wpi_map_last_location";
 
@@ -230,7 +231,7 @@ function getClosestPointOnSegment(p: { lat: number; lng: number }, a: { lat: num
   return { lat, lng, distance: getDistanceFromLatLonInMeters(p.lat, p.lng, lat, lng) };
 }
 
-function snapToRouteGeometry(userLat: number, userLng: number, geometry: [number, number][], snapThresholdMeters = 6) {
+function snapToRouteGeometry(userLat: number, userLng: number, geometry: [number, number][], snapThresholdMeters = 3) {
   if (!geometry || geometry.length < 2) return { lat: userLat, lng: userLng, index: 0 };
   let bestPoint = { lat: userLat, lng: userLng };
   let minDistance = Infinity;
@@ -281,8 +282,7 @@ function isUserOffRoute(userLat: number, userLng: number, geometry: [number, num
     distance = Math.min(distance, getClosestPointOnSegment({ lat: userLat, lng: userLng },
       { lat: geometry[i][0], lng: geometry[i][1] }, { lat: geometry[i + 1][0], lng: geometry[i + 1][1] }).distance);
   }
-  // Allow a little extra room for imprecise fixes without making rerouting
-  // less responsive than the previous 15-meter limit.
+  // Allow extra room for imprecise fixes while keeping accurate fixes responsive.
   const threshold = Number.isFinite(accuracy) ? Math.max(OFF_ROUTE_THRESHOLD_METERS, Math.min(15, accuracy!)) : OFF_ROUTE_THRESHOLD_METERS;
   return distance > threshold;
 }
@@ -395,6 +395,7 @@ export function useMapNavigation(buildings: Building[]) {
   const [isAudioMuted, setIsAudioMuted] = useState(false);
   const [destinationBuilding, setDestinationBuilding] = useState("");
   const [route, setRoute] = useState<RoutePlan | null>(null);
+  const completedIndoorRouteRef = useRef<RoutePlan | null>(null);
   const activeRouteRef = useRef(route);
   activeRouteRef.current = route;
   const indoorPositionRef = useRef<{ buildingId: string; roomId: string; floorId: string } | null>(null);
@@ -488,14 +489,14 @@ export function useMapNavigation(buildings: Building[]) {
   useEffect(() => { showRecenterRef.current = showRecenter; }, [showRecenter]);
   useEffect(() => { routeGeometryRef.current = route?.geometry ?? null; }, [route]);
 
-  const handleCancelRoute = useCallback(() => {
+  const clearRoute = useCallback((completed = false) => {
     indoorStartAnswerRef.current?.(null);
     indoorStartAnswerRef.current = null;
     indoorPositionRef.current = null;
     setIndoorNavigationActive(false);
     surveyJourneyRef.current = null;
     surveyRouteJourneyRef.current = null;
-    setSurveyVisible(false);
+    if (!completed) setSurveyVisible(false);
     void stopBackgroundNavigation().catch(error => console.warn("Unable to stop background navigation", error));
     answerRouteAlternative(false);
     isRouteCancelledRef.current = true;
@@ -506,7 +507,10 @@ export function useMapNavigation(buildings: Building[]) {
     autoRouteKeyRef.current = "";
     routeGeometryRef.current = null;
     isReroutingRef.current = false;
-    navigationSpeech.cancel();
+    if (!completed) {
+      completedIndoorRouteRef.current = null;
+      navigationSpeech.cancel();
+    }
     if (startupSessionRef.current) startupSessionRef.current.cancelled = true;
     startupSessionRef.current = null;
     setStartupSession(null);
@@ -523,6 +527,7 @@ export function useMapNavigation(buildings: Building[]) {
     setRouteSteps([]);
     setCurrentRouteIndex(0);
   }, [navigationSpeech, answerRouteAlternative]);
+  const handleCancelRoute = useCallback(() => clearRoute(), [clearRoute]);
 
   useEffect(() => {
     const checkExit = () => { void consumeNavigationExit().then(exited => { if (exited) handleCancelRoute(); }); };
@@ -813,6 +818,21 @@ export function useMapNavigation(buildings: Building[]) {
   useEffect(() => { planRouteRef.current = planRoute; }, [planRoute]);
   useEffect(() => { currentRouteIndexRef.current = currentRouteIndex; }, [currentRouteIndex]);
 
+  const onIndoorBuildingExit = useCallback(() => {
+    const current = activeRouteRef.current;
+    if (!current?.indoor || isRouteCancelledRef.current ||
+        current.previewKey !== destinationBuildingRef.current) return;
+    // Invalidate an indoor calculation before dismissing its pending prompt.
+    routeRequestIdRef.current += 1;
+    answerRouteAlternative(false);
+    indoorPositionRef.current = null;
+    setIndoorNavigationActive(false);
+    setDetectedIndoorFloor(undefined);
+    offRouteCountRef.current = 0;
+    lastOffRouteFixRef.current = 0;
+    void planRouteRef.current(latestLocationRef.current ?? undefined);
+  }, [answerRouteAlternative]);
+
   const previousRouteSettingsRef = useRef({ avoidStairs, avoidIndoorRoutes, avoidInaccessibleCrosswalks });
   useEffect(() => {
     const previous = previousRouteSettingsRef.current;
@@ -868,7 +888,9 @@ export function useMapNavigation(buildings: Building[]) {
           displayLng = snapped.lng;
           newRouteIndex = range.start + snapped.index;
         }
-        const displayedCoordinates = { ...processed, latitude: displayLat, longitude: displayLng };
+        const displayedCoordinates = { ...processed, latitude: displayLat, longitude: displayLng,
+          indoorPresenceFix: { latitude: location.coords.latitude, longitude: location.coords.longitude,
+            accuracy: location.coords.accuracy, timestamp: location.timestamp } };
         setCoordinates(displayedCoordinates);
         if (!showRecenterRef.current) setMapCenter({ latitude: displayLat, longitude: displayLng });
         if (!batterySaverEnabled || Date.now() - lastLocationSave.current >= 30000) {
@@ -942,6 +964,7 @@ export function useMapNavigation(buildings: Building[]) {
 
   const handleDestinationChange = useCallback((buildingId: string) => {
     if (!buildingId) { handleCancelRoute(); return; }
+    completedIndoorRouteRef.current = null;
     indoorStartAnswerRef.current?.(null);
     indoorStartAnswerRef.current = null;
     surveyJourneyRef.current = { completed: false };
@@ -1057,7 +1080,7 @@ export function useMapNavigation(buildings: Building[]) {
 
   // Moving to a different maneuver or route invalidates speech that described
   // the old one, even when a newer urgent threshold has not yet been reached.
-  useEffect(() => () => navigationSpeech.clearGuidance(), [route, nextStep, navigationSpeech]);
+  useEffect(() => () => navigationSpeech.clearGuidance(!!route && completedIndoorRouteRef.current === route), [route, nextStep, navigationSpeech]);
 
   useEffect(() => {
     let active = true;
@@ -1118,7 +1141,7 @@ export function useMapNavigation(buildings: Building[]) {
     const accepted = isAudioMuted || (arrivalConfirmed && !arrivalSpeech) || navigationSpeech.request(`Navigating to ${name}. ${instruction}.`,
       nextStep && distToNextStepMeters <= 5
         ? nextStep.instruction === "Arrive at destination" ? "arrival" : "urgent" : "startup",
-      () => currentGuidanceRef.current.route === route && currentGuidanceRef.current.nextStep === nextStep);
+      () => (currentGuidanceRef.current.route === route && currentGuidanceRef.current.nextStep === nextStep) || completedIndoorRouteRef.current === route);
     if (accepted) {
       if (startupSession) startupSession.handled = true;
       spokenDestinationRef.current = routeDestinationBuilding;
@@ -1234,8 +1257,9 @@ export function useMapNavigation(buildings: Building[]) {
       }
       return navigationSpeech.request(text, nextStep.instruction === "Arrive at destination" ? "arrival"
         : stage === "m25" ? "maneuver" : "urgent",
-        () => currentGuidanceRef.current.route === route && currentGuidanceRef.current.nextStep === nextStep &&
-          (nextStep.instruction !== "Arrive at destination" || currentGuidanceRef.current.arrivalConfirmed));
+        () => (currentGuidanceRef.current.route === route && currentGuidanceRef.current.nextStep === nextStep &&
+          (nextStep.instruction !== "Arrive at destination" || currentGuidanceRef.current.arrivalConfirmed)) ||
+          (nextStep.instruction === "Arrive at destination" && completedIndoorRouteRef.current === route));
     };
 
     if (nextStep.instruction === "Arrive at destination") {
@@ -1270,7 +1294,7 @@ export function useMapNavigation(buildings: Building[]) {
   // and route state above untouched. There is no speech-duration timeout.
   useEffect(() => {
     if (!isFocused || !foreground || speechListening || !pickerDismissed || routeAlternative) {
-      setSurveyVisible(false);
+      if (route) setSurveyVisible(false);
       return;
     }
     const journey = surveyJourneyRef.current;
@@ -1283,10 +1307,21 @@ export function useMapNavigation(buildings: Building[]) {
   }, [isFocused, foreground, route, coordinates, nextStep, arrivalConfirmed,
     routeDestinationBuilding, speechListening, pickerDismissed, routeAlternative]);
 
+  useEffect(() => {
+    if (!route?.indoor || !arrivalConfirmed || isRouteCancelledRef.current || isReroutingRef.current) return;
+    const journey = surveyJourneyRef.current;
+    if (journey && surveyRouteJourneyRef.current === journey && !journey.completed) {
+      journey.completed = true;
+      setSurveyVisible(true);
+    }
+    completedIndoorRouteRef.current = route;
+    clearRoute(true);
+  }, [route, arrivalConfirmed, clearRoute]);
+
   return {
     surveyVisible: surveyVisible && isFocused && foreground && !speechListening && pickerDismissed && !routeAlternative,
     dismissSurvey,
-    navigationSpeech, onVoiceListeningChange, onIndoorPositionChange, politeAnnouncement,
+    navigationSpeech, onVoiceListeningChange, onIndoorPositionChange, onIndoorBuildingExit, politeAnnouncement,
     startupSession, startupReady, onStartupHandoff, onPickerTransition,
     coordinates, 
     mapCenter, 

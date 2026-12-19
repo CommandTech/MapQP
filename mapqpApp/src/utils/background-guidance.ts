@@ -40,7 +40,7 @@ export function isAtIndoorEntrance(route: BackgroundRoute, lat: number, lng: num
   return !!entry && distance([lat, lng], entry) <= 8;
 }
 
-export function getBackgroundGuidance(route: BackgroundRoute, lat: number, lng: number) {
+export function getBackgroundGuidance(route: BackgroundRoute, lat: number, lng: number, accuracy?: number | null) {
   const point: [number, number] = [lat, lng];
   let nearest = Infinity;
   const entryIndex = route.indoor?.entryPointIndex;
@@ -71,7 +71,9 @@ export function getBackgroundGuidance(route: BackgroundRoute, lat: number, lng: 
     progress: route.indoor ? Math.min(progress, 99) : progress,
     arrivalTime: Date.now() + (route.duration ?? total / 1.4) * (1 - progress / 100) * 1000,
   };
-  if (nearest > 20) return { ...presentation, maneuver: "off-route", key: "off-route",
+  // Match foreground detection, allowing a larger radius for imprecise fixes.
+  const offRouteThreshold = Number.isFinite(accuracy) ? Math.max(7, Math.min(15, accuracy!)) : 7;
+  if (nearest > offRouteThreshold) return { ...presentation, maneuver: "off-route", key: "off-route",
     body: route.indoor ? "Open the app to update your route."
       : route.rerouteFailed ? "Unable to find a route with your routing preferences. Retrying automatically."
       : "Recalculating your route…", arrived: false };

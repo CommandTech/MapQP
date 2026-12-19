@@ -28,14 +28,15 @@ vm.runInNewContext(ts.transpileModule(`${constants.join('\n')}\n${functions.join
 const degree = 1 / 111195;
 const line = [[0, 0], [0, 100 * degree]];
 
-test('snap only within six meters and measure off-route distance from the whole segment', () => {
-  const near = context.snapToRouteGeometry(5 * degree, 50 * degree, line);
-  const farther = context.snapToRouteGeometry(7 * degree, 50 * degree, line);
+test('snap only within three meters and measure off-route distance from the whole segment', () => {
+  const near = context.snapToRouteGeometry(2 * degree, 50 * degree, line);
+  const farther = context.snapToRouteGeometry(4 * degree, 50 * degree, line);
   assert.ok(Math.abs(near.lat) < 1e-12);
-  assert.equal(farther.lat, 7 * degree);
+  assert.equal(farther.lat, 4 * degree);
   assert.equal(context.isUserOffRoute(0, 50 * degree, line, 2), false, 'the midpoint is on the route');
-  assert.equal(context.isUserOffRoute(9 * degree, 50 * degree, line, 2), false);
-  assert.equal(context.isUserOffRoute(11 * degree, 50 * degree, line, 2), true);
+  assert.equal(context.isUserOffRoute(6 * degree, 50 * degree, line, 2), false);
+  assert.equal(context.isUserOffRoute(8 * degree, 50 * degree, line, 2), true);
+  assert.equal(context.isUserOffRoute(8 * degree, 50 * degree, line, 10), false);
   assert.equal(context.isUserOffRoute(11 * degree, 50 * degree, line, 14), false);
   assert.equal(context.isUserOffRoute(16 * degree, 50 * degree, line, 40), true);
   assert.equal(context.isUserOffRoute(11 * degree, 0, [line[0]], 2), true);

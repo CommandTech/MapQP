@@ -429,6 +429,12 @@
     }
 
     function outdoorRouteDestination(route) {
+      // A route started or replanned indoors begins at the user, not at the
+      // entrance. Keep the outdoor marker at the building until replanning.
+      if (route && route.indoor && route.indoor.requiresEntry === false && route.indoor.entryPoint &&
+          Number.isFinite(route.indoor.entryPoint.latitude) && Number.isFinite(route.indoor.entryPoint.longitude)) {
+        return route.indoor.entryPoint;
+      }
       var geometry = outdoorRouteGeometry(route);
       var index = route && route.indoor && route.indoor.entryPointIndex;
       if (Number.isInteger(index) && index >= 0 && index < route.geometry.length) {
@@ -792,6 +798,78 @@
 
     }
 
+    // The plan placement is a rotated parallelogram, not an axis-aligned
+    // building boundary. Measure distance to its actual edges in meters.
+    function distanceOutsideFloorPlan(lat, lng, floor) {
+      var placement = floor && floor.plan && floor.plan.placement;
+      if (!placement || !placement.topLeft || !placement.topRight || !placement.bottomLeft) return null;
+      var tl = placement.topLeft, tr = placement.topRight, bl = placement.bottomLeft;
+      var corners = [tl, tr, { lat: tr.lat + bl.lat - tl.lat, lng: tr.lng + bl.lng - tl.lng }, bl];
+      if (!corners.every(function(p) { return Number.isFinite(p.lat) && Number.isFinite(p.lng); })) return null;
+      var cos = Math.cos(lat * Math.PI / 180);
+      var points = corners.map(function(p) { return [(p.lng - lng) * 111320 * cos, (p.lat - lat) * 111320]; });
+      var positive = false, negative = false, nearest = Infinity, area = 0;
+      for (var i = 0; i < points.length; i++) {
+        var a = points[i], b = points[(i + 1) % points.length];
+        var dx = b[0] - a[0], dy = b[1] - a[1];
+        var cross = dx * -a[1] - dy * -a[0];
+        positive = positive || cross > 1e-6;
+        negative = negative || cross < -1e-6;
+        area += a[0] * b[1] - b[0] * a[1];
+        var lengthSq = dx * dx + dy * dy;
+        var t = lengthSq ? Math.max(0, Math.min(1, -(a[0] * dx + a[1] * dy) / lengthSq)) : 0;
+        nearest = Math.min(nearest, Math.hypot(a[0] + t * dx, a[1] + t * dy));
+      }
+      if (Math.abs(area) < 1) return null;
+      return positive && negative ? nearest : 0;
+    }
+
+    var indoorExitConfirmed = false;
+    var indoorExitSamples = 0;
+    var indoorLastPresenceTimestamp = 0;
+    var indoorResumeAtEntrance = false;
+    window.updateIndoorPresence = function(fix) {
+      if (!map || !indoorRouteData || !fix || !Number.isFinite(fix.latitude) || !Number.isFinite(fix.longitude) ||
+          !Number.isFinite(fix.timestamp) || fix.timestamp <= indoorLastPresenceTimestamp ||
+          Date.now() - fix.timestamp > 20000 || fix.timestamp > Date.now() + 5000) return;
+      if (fix.timestamp - indoorLastPresenceTimestamp > 10000) indoorExitSamples = 0;
+      indoorLastPresenceTimestamp = fix.timestamp;
+      if (!Number.isFinite(fix.accuracy) || fix.accuracy < 0 || fix.accuracy > 20) {
+        indoorExitSamples = 0;
+        return;
+      }
+      var floorId = indoorExitConfirmed ? indoorRouteData.entryFloorId : indoorFloorId;
+      var floor = indoorRouteData.floors.find(function(item) { return item.id === floorId; });
+      var distance = distanceOutsideFloorPlan(fix.latitude, fix.longitude, floor);
+      if (distance === null) { indoorExitSamples = 0; return; }
+      if (indoorExitConfirmed) {
+        var entry = indoorRouteData.entryPoint;
+        if (entry && distance <= 5 && map.distance([fix.latitude, fix.longitude], [entry.latitude, entry.longitude]) <= 15) {
+          indoorExitConfirmed = false;
+          indoorResumeAtEntrance = true;
+          refreshIndoorOverlay(fix.latitude, fix.longitude);
+        }
+        return;
+      }
+      if (!indoorOverlayActivated) return;
+      indoorExitSamples = distance > Math.max(12, fix.accuracy) ? indoorExitSamples + 1 : 0;
+      if (indoorExitSamples < 3) return;
+      indoorExitSamples = 0;
+      indoorExitConfirmed = true;
+      indoorOverlayActivated = false;
+      indoorInitialFitPending = false;
+      indoorFloorId = null;
+      removeIndoorOverlay();
+      setIndoorZoomMode(false);
+      removeIndoorRouteLines();
+      setIndoorBaseMapTint(false);
+      setOutdoorRouteVisible(true);
+      if (window.ReactNativeWebView) {
+        window.ReactNativeWebView.postMessage('INDOOR_ROUTE_INACTIVE');
+        window.ReactNativeWebView.postMessage('INDOOR_BUILDING_EXITED');
+      }
+    };
+
     function refreshIndoorOverlay(userLat, userLng) {
       if (!map || !indoorRouteData) {
         removeIndoorOverlay();
@@ -802,13 +880,16 @@
         return;
       }
 
+      if (indoorExitConfirmed) return;
       var entry = routeData && routeData.indoor
         ? outdoorRouteDestination(routeData) : indoorRouteData.entryPoint;
-      if (!indoorOverlayActivated && (indoorRouteData.requiresEntry === false || (entry &&
+      if (!indoorOverlayActivated && (indoorResumeAtEntrance || indoorRouteData.requiresEntry === false || (entry &&
           map.distance([userLat, userLng], [entry.latitude, entry.longitude]) <= 15))) {
         indoorOverlayActivated = true;
         indoorInitialFitPending = true;
-        indoorFloorId = indoorRouteData.startFloorId || indoorRouteData.entryFloorId;
+        indoorFloorId = indoorResumeAtEntrance ? indoorRouteData.entryFloorId :
+          (indoorRouteData.startFloorId || indoorRouteData.entryFloorId);
+        indoorResumeAtEntrance = false;
         showIndoorFloor(indoorFloorId, true);
         if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage('INDOOR_ROUTE_ACTIVE');
       }
@@ -829,6 +910,13 @@
         : null;
       var routeChanged = nextRouteKey !== indoorRouteKey;
       if (routeChanged) {
+        // Replanning can choose another entrance to the same building. It
+        // must not reopen the floor plan while the user is still outside.
+        indoorExitConfirmed = !!(indoorExitConfirmed && indoorRouteData && indoorData &&
+          indoorRouteData.buildingId === indoorData.buildingId);
+        indoorExitSamples = 0;
+        indoorLastPresenceTimestamp = 0;
+        indoorResumeAtEntrance = false;
         var wasIndoorOverlayActivated = indoorOverlayActivated;
         indoorOverlayActivated = false;
         indoorInitialFitPending = false;

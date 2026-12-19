@@ -205,6 +205,52 @@ test('the floor plan appears only near the entrance and stays active after entry
   assert.equal(context.indoorOverlay._image.src, 'floor-1');
 });
 
+test('confirmed building exit removes the floor plan and re-entry restores the entrance floor', () => {
+  const { context, map, route, tilePane, messages } = createMap();
+  route.floors[0].plan.placement = {
+    topLeft: { lat: 1, lng: 1 }, topRight: { lat: 1.00003, lng: 1.0003 },
+    bottomLeft: { lat: 0.9998, lng: 1.00002 },
+  };
+  route.floors.push({ ...route.floors[0], id: '4' });
+  route.requiresEntry = false;
+  route.startFloorId = '4';
+  route.entryPoint = { latitude: 0.9999, longitude: 1.00015 };
+  context.window.setIndoorNavigation(route, { 1: 'floor-1', 4: 'floor-4' });
+  context.indoorOverlay._image.onload();
+  const firstTime = Date.now() - 15000;
+  const fix = (timestamp, latitude = 1.001, accuracy = 5) =>
+    context.window.updateIndoorPresence({ latitude, longitude: 1.00015, accuracy, timestamp: firstTime + timestamp });
+  fix(1000);
+  fix(1000); // Repeated bridge updates do not count as fresh fixes.
+  fix(2000, 1.001, 30); // An uncertain fix breaks the sequence.
+  fix(3000);
+  fix(4000);
+  assert.equal(context.indoorOverlayActivated, true);
+  fix(5000, 1.00004); // A near-boundary fix resets the exit sequence.
+  fix(6000);
+  fix(7000);
+  assert.equal(context.indoorOverlayActivated, true);
+  fix(8000);
+  assert.equal(context.indoorOverlayActivated, false);
+  assert.equal(context.indoorOverlay, null);
+  assert.equal(context.indoorRouteLines.length, 0);
+  assert.equal(tilePane.style.opacity, '');
+  assert.deepEqual([map.minZoom, map.maxZoom], [0, 19]);
+  assert.ok(messages.includes('INDOOR_ROUTE_INACTIVE'));
+  assert.ok(messages.includes('INDOOR_BUILDING_EXITED'));
+  assert.equal(JSON.parse(messages.filter(message => message.startsWith('{')).at(-1)).floorId, null);
+
+  context.refreshIndoorOverlay(1.001, 1.00015);
+  context.window.setIndoorNavigation(route, { 1: 'floor-1', 4: 'floor-4' });
+  assert.equal(context.indoorOverlay, null, 'an indoor-start route must not reopen while outside');
+  context.window.setIndoorNavigation({ ...route, entryNodeId: 'other-entry', requiresEntry: true }, { 1: 'floor-1', 4: 'floor-4' });
+  assert.equal(context.indoorOverlay, null, 'a reroute to another entrance must not reopen the floor plan');
+  fix(9000, 0.9999);
+  assert.equal(context.indoorOverlayActivated, true);
+  assert.equal(context.indoorFloorId, '1');
+  assert.equal(context.indoorOverlay._image.src, 'floor-1');
+});
+
 test('an image error restores the outdoor zoom range and untinted base map', () => {
   const { context, map, route, tilePane } = createMap();
   context.window.setIndoorNavigation(route, { 1: 'broken' });

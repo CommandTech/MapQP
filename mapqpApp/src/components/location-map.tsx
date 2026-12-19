@@ -35,6 +35,7 @@ type LocationMapProps = {
   speed?: number | null;
   positionHeading?: number | null;
   positionTimestamp?: number;
+  indoorPresenceFix?: { latitude: number; longitude: number; accuracy: number | null; timestamp: number };
   heading?: number | null;
   route?: RoutePlan | null;
   directionsExpanded?: boolean;
@@ -43,6 +44,7 @@ type LocationMapProps = {
   onUserDragged?: () => void;
   onHeadingModeChange?: (isFocused: boolean) => void;
   onIndoorPositionChange?: (active: boolean, floorId?: string) => void;
+  onIndoorBuildingExit?: () => void;
   onToggleMute?: () => void;
   onOpenSettings?: () => void;
   onPanBack?: () => void;
@@ -60,6 +62,7 @@ export default function LocationMap({
   speed,
   positionHeading,
   positionTimestamp,
+  indoorPresenceFix,
   heading,
   route,
   directionsExpanded = false,
@@ -68,6 +71,7 @@ export default function LocationMap({
   onUserDragged,
   onHeadingModeChange,
   onIndoorPositionChange,
+  onIndoorBuildingExit,
   onToggleMute,
   onOpenSettings,
   onPanBack,
@@ -101,6 +105,7 @@ export default function LocationMap({
   const [camera, setCamera] = useState<CameraState>({ ready: false, zoom: 16, minZoom: 0, maxZoom: 19 });
   const [visibleIndoorFloor, setVisibleIndoorFloor] = useState<{ floorId: string; routeKey: string } | null>(null);
   const indoorNavigationActiveRef = useRef(false);
+  const [indoorPresenceSession, setIndoorPresenceSession] = useState(0);
   const indoorFloorRef = useRef<string | undefined>(undefined);
   const indoorPreferencesRef = useRef({
     avoidStairs: route?.indoor?.avoidStairs,
@@ -266,7 +271,7 @@ export default function LocationMap({
       indoor.floors.some((candidate) => candidate.id === floor.floorId)
     );
     const startingPressureFloor = pressureFloors.find(
-      (floor) => floor.floorId === (indoor.startFloorId ?? indoor.entryFloorId)
+      (floor) => floor.floorId === (indoorFloorRef.current ?? indoor.startFloorId ?? indoor.entryFloorId)
     );
     if (!startingPressureFloor) {
       console.warn(
@@ -277,7 +282,7 @@ export default function LocationMap({
 
     let active = true;
     let baselinePressure: number | null = null;
-    let currentFloorId = indoor.startFloorId ?? indoor.entryFloorId;
+    let currentFloorId = indoorFloorRef.current ?? indoor.startFloorId ?? indoor.entryFloorId;
     let candidateFloorId: string | null = null;
     let candidateSamples = 0;
     let candidateSince: number | null = null;
@@ -457,6 +462,7 @@ export default function LocationMap({
     route?.indoor?.roomId,
     route?.indoor?.entryNodeId,
     route?.indoor?.entryFloorId,
+    indoorPresenceSession,
     // A reroute updates startFloorId after a detected floor change. Keeping the
     // existing baseline avoids calibrating on a staircase or in an elevator.
   ]);
@@ -504,6 +510,13 @@ export default function LocationMap({
   useEffect(() => {
     if (camera.ready) webViewRef.current?.injectJavaScript(indoorNavigationScript);
   }, [indoorNavigationScript, camera.ready]);
+
+  useEffect(() => {
+    if (!camera.ready || !indoorPresenceFix) return;
+    webViewRef.current?.injectJavaScript(
+      `if (window.updateIndoorPresence) window.updateIndoorPresence(${JSON.stringify(indoorPresenceFix)}); true;`,
+    );
+  }, [camera.ready, indoorPresenceFix]);
 
   // Geometry and navigation IDs change on reroutes; the chosen destination does not.
   const routePreviewKey = route ? (route.previewKey ?? "active-route") : null;
@@ -768,6 +781,10 @@ export default function LocationMap({
           } else if (data === "INDOOR_ROUTE_INACTIVE") {
             indoorNavigationActiveRef.current = false;
             indoorPositionCallbackRef.current?.(false);
+          } else if (data === "INDOOR_BUILDING_EXITED") {
+            indoorFloorRef.current = route?.indoor?.entryFloorId;
+            setIndoorPresenceSession((session) => session + 1);
+            onIndoorBuildingExit?.();
           } else if (data === "INDOOR_PLAN_IMAGE_ERROR") {
             console.error("The map could not display the indoor floor plan image.");
           }

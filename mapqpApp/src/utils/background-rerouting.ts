@@ -17,7 +17,7 @@ export async function updateBackgroundRoute(route: BackgroundRoute,
       fix.timestamp - route.motionFix.timestamp > 30000 || travelHeading !== undefined)) route.motionFix = fix;
   if (route.indoor && (fix.accuracy ?? Infinity) <= 20 &&
       isAtIndoorEntrance(route, fix.latitude, fix.longitude)) route.indoorEntryReached = true;
-  if (getBackgroundGuidance(route, fix.latitude, fix.longitude).key !== "off-route") {
+  if (getBackgroundGuidance(route, fix.latitude, fix.longitude, fix.accuracy).key !== "off-route") {
     route.offRouteSamples = 0;
     route.rerouteFailed = false;
     return route;
