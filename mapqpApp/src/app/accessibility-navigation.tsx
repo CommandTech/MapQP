@@ -45,6 +45,7 @@ import {
 } from "../utils/map-logic";
 import { initRoutingGraph } from "../utils/routing";
 import { addIndoorRoomDestinations } from "../utils/indoor-routing";
+import { useRoomCatalog } from "../hooks/use-room-catalog";
 
 import defaultRoutePoints from "../data/route-points.json";
 import defaultBuildings from "../data/wpi-buildings.json";
@@ -71,6 +72,7 @@ export default function Home() {
   // --- Dynamic Map Data State & Hooks (Must be called unconditionally) ---
   const [buildings, setBuildings] = useState<Building[]>([]);
   const [isMapDataLoaded, setIsMapDataLoaded] = useState(false);
+  const roomCatalog = useRoomCatalog(isMapDataLoaded, setBuildings);
   const [dataError, setDataError] = useState("");
 
   const [directionsExpanded, setDirectionsExpanded] = useState(false);
@@ -489,6 +491,8 @@ export default function Home() {
           onVoiceMapCommand={(command) => voiceMapRef.current?.voiceCommand(command, handleRecenter)
             ?? Promise.resolve("Map is still loading.")}
           buildings={buildings}
+          roomCatalogStatus={roomCatalog.status}
+          onRetryRoomCatalog={roomCatalog.retry}
           value={destinationBuilding}
           onChange={handleDestinationChange}
           onCancel={handleCancelRoute}

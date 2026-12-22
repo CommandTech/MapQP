@@ -44,7 +44,8 @@ export async function updateBackgroundRoute(route: BackgroundRoute,
     route.geometry = plan.geometry;
     route.duration = plan.duration;
     route.steps = generateDirections(plan.geometry, plan.navigationPath).map(step => ({ ...step,
-      instruction: formatDirectionInstruction(step, route.directionStyle ?? "natural") }));
+      instruction: route.pendingIndoor && step.instruction === "Arrive at destination"
+        ? "Continue to the building entrance" : formatDirectionInstruction(step, route.directionStyle ?? "natural") }));
     route.reroutePlan = { ...plan, origin };
     route.revision = (route.revision ?? 0) + 1;
     route.offRouteSamples = 0;

@@ -26,6 +26,7 @@ export type BackgroundRoute = {
   rerouteFailed?: boolean;
   indoor?: { entryPointIndex: number; buildingName: string; entryFloorId: string; destinationFloorId: string };
   indoorEntryReached?: boolean;
+  pendingIndoor?: boolean;
 };
 
 function distance(a: [number, number], b: [number, number]) {
@@ -68,7 +69,7 @@ export function getBackgroundGuidance(route: BackgroundRoute, lat: number, lng: 
   }
   const progress = total > 0 ? Math.max(0, Math.min(100, completed / total * 100)) : 0;
   const presentation = {
-    progress: route.indoor ? Math.min(progress, 99) : progress,
+    progress: route.indoor || route.pendingIndoor ? Math.min(progress, 99) : progress,
     arrivalTime: Date.now() + (route.duration ?? total / 1.4) * (1 - progress / 100) * 1000,
   };
   // Match foreground detection, allowing a larger radius for imprecise fixes.
@@ -79,6 +80,8 @@ export function getBackgroundGuidance(route: BackgroundRoute, lat: number, lng: 
       : "Recalculating your route…", arrived: false };
   const end = route.geometry[route.geometry.length - 1];
   if (distance(point, end) <= 8 && (!route.indoor || indoorActive)) {
+    if (route.pendingIndoor) return { ...presentation, maneuver: "straight", key: "await-indoor",
+      body: "You are at the building entrance. Open the app for indoor directions.", arrived: false };
     // GPS cannot distinguish overlapping floors in the background.
     if (route.indoor) {
       return { ...presentation, maneuver: "straight", key: "confirm-indoor-floor",

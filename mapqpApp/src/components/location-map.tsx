@@ -4,12 +4,14 @@ import { useSettings } from "../context/settings-context";
 import { useFocusEffect } from "expo-router";
 import { Asset } from "expo-asset";
 import { File } from "expo-file-system";
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type Ref } from "react";
+import { isServerOnline, subscribeServerStatus } from "../utils/server-status";
+import { downloadIndoorFloor, isNearIndoorFloor, shouldDownloadIndoorFloor } from "../utils/indoor-floor-download";
 import { useAppTheme } from "../hooks/use-app-theme";
 import { navigationPresentation } from "../theme/navigation-theme";
 import { COLOR_VISION_PALETTES } from "../theme/color-vision-palettes";
 import type { VoiceMapCommand } from "../utils/voice-map-command";
-import { AppState, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { Alert, AppState, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from "react-native";
 import type { RoutePlan } from "../utils/map-logic";
 import {
   getIndoorFloorPlanAssetModule,
@@ -105,6 +107,9 @@ export default function LocationMap({
   const [camera, setCamera] = useState<CameraState>({ ready: false, zoom: 16, minZoom: 0, maxZoom: 19 });
   const [visibleIndoorFloor, setVisibleIndoorFloor] = useState<{ floorId: string; routeKey: string } | null>(null);
   const indoorNavigationActiveRef = useRef(false);
+  const [activeIndoorFloor, setActiveIndoorFloor] = useState<{ routeKey: string; floorId: string } | null>(null);
+  const [needsManualFloor, setNeedsManualFloor] = useState(false);
+  const serverOnline = useSyncExternalStore(subscribeServerStatus, isServerOnline, isServerOnline);
   const [indoorPresenceSession, setIndoorPresenceSession] = useState(0);
   const indoorFloorRef = useRef<string | undefined>(undefined);
   const indoorPreferencesRef = useRef({
@@ -258,22 +263,25 @@ export default function LocationMap({
   const hasRoute = !!route;
   useEffect(() => {
     indoorNavigationActiveRef.current = false;
+    setActiveIndoorFloor(null);
     indoorFloorRef.current = route?.indoor?.startFloorId ?? route?.indoor?.entryFloorId;
     indoorPositionCallbackRef.current?.(false);
   }, [route?.indoor?.buildingId, route?.indoor?.roomId, route?.indoor?.entryNodeId]);
 
   useEffect(() => {
     const indoor = route?.indoor;
+    setNeedsManualFloor(false);
     if (!indoor) return;
 
     const pressureFloors = (indoor.pressureProfile?.floors ?? []).filter((floor) =>
       Number.isFinite(floor.relativePressureHpa) &&
-      indoor.floors.some((candidate) => candidate.id === floor.floorId)
+      (!!indoor.remoteFloorId || indoor.floors.some((candidate) => candidate.id === floor.floorId))
     );
     const startingPressureFloor = pressureFloors.find(
       (floor) => floor.floorId === (indoorFloorRef.current ?? indoor.startFloorId ?? indoor.entryFloorId)
     );
     if (!startingPressureFloor) {
+      if (indoor.remoteFloorId) setNeedsManualFloor(true);
       console.warn(
         `${indoor.buildingName} has no calibrated pressure profile for the entrance floor; automatic floor changes are unavailable.`,
       );
@@ -297,10 +305,19 @@ export default function LocationMap({
     const setFloorPlan = (floorId: string) => {
       currentFloorId = floorId;
       indoorFloorRef.current = floorId;
+      if (indoorNavigationActiveRef.current) setActiveIndoorFloor({
+        routeKey: `${indoor.buildingId}|${indoor.roomId}|${indoor.entryNodeId}`, floorId,
+      });
       if (indoorNavigationActiveRef.current) indoorPositionCallbackRef.current?.(true, floorId);
       candidateFloorId = null;
       candidateSamples = 0;
       candidateSince = null;
+      if (indoor.remoteFloorId) {
+        webViewRef.current?.injectJavaScript(
+          `if (window.setIndoorFloor) window.setIndoorFloor(${JSON.stringify(floorId)}); true;`,
+        );
+        return;
+      }
       try {
         const floorGeometry = getIndoorFloorRouteGeometry(
           indoor.buildingId,
@@ -324,7 +341,10 @@ export default function LocationMap({
     Barometer.isAvailableAsync().then((available) => {
       if (!active) return;
       if (!available) {
-        console.warn(`Barometer unavailable; ${indoor.buildingName} will stay on the entrance floor.`);
+        if (indoor.remoteFloorId) setNeedsManualFloor(true);
+        console.warn(indoor.remoteFloorId
+          ? `Barometer unavailable; choose the current floor in ${indoor.buildingName}.`
+          : `Barometer unavailable; ${indoor.buildingName} will stay on the entrance floor.`);
         return;
       }
 
@@ -450,7 +470,10 @@ export default function LocationMap({
         }
       });
     }).catch((sensorError) => {
-      if (active) console.error(`Failed to start the ${indoor.buildingName} barometer:`, sensorError);
+      if (active) {
+        if (indoor.remoteFloorId) setNeedsManualFloor(true);
+        console.error(`Failed to start the ${indoor.buildingName} barometer:`, sensorError);
+      }
     });
 
     return () => {
@@ -467,16 +490,29 @@ export default function LocationMap({
     // existing baseline avoids calibrating on a staircase or in an elevator.
   ]);
 
+  const indoorRouteKey = route?.indoor
+    ? `${route.indoor.buildingId}|${route.indoor.roomId}|${route.indoor.entryNodeId}` : null;
+  const currentIndoorFloorId = activeIndoorFloor?.routeKey === indoorRouteKey ? activeIndoorFloor.floorId : undefined;
+  const currentFloor = route?.indoor?.floors.find((floor) => floor.id === currentIndoorFloorId);
+  const nearIndoorBuilding = isNearIndoorFloor(userLatitude, userLongitude, currentFloor?.plan.placement);
+
   useEffect(() => {
     const indoor = route?.indoor;
-    if (!indoor) {
+    const floor = indoor?.floors.find((candidate) => candidate.id === currentIndoorFloorId);
+    if (!indoor || !floor) {
       setIndoorPlanUris({});
       return;
     }
 
     let active = true;
     setIndoorPlanUris({});
-    indoor.floors.forEach(async (floor) => {
+    if (indoor.remoteFloorId) {
+      if (floor.id === indoor.remoteFloorId && indoor.remotePlanDataUri) {
+        setIndoorPlanUris({ [floor.id]: indoor.remotePlanDataUri });
+      }
+      return () => { active = false; };
+    }
+    (async () => {
       try {
         const moduleId = getIndoorFloorPlanAssetModule(floor.plan.asset);
         if (moduleId === undefined) throw new Error(`The ${indoor.buildingName} ${floor.id} floor plan asset is missing.`);
@@ -489,14 +525,29 @@ export default function LocationMap({
         if (!uri) throw new Error(`The ${indoor.buildingName} ${floor.id} floor plan could not be loaded.`);
         const imageUri = Platform.OS === "web" ? uri :
           `data:image/${asset.type === "jpg" ? "jpeg" : asset.type};base64,${await new File(uri).base64()}`;
-        if (active) setIndoorPlanUris((previous) => ({ ...previous, [floor.id]: imageUri }));
+        if (active) setIndoorPlanUris((previous) => previous[floor.id] ? previous : { [floor.id]: imageUri });
       } catch (assetError) {
         if (active) console.error(`Failed to load ${indoor.buildingName} ${floor.id} floor plan:`, assetError);
       }
-    });
+    })();
 
     return () => { active = false; };
-  }, [route?.indoor?.buildingId, route?.indoor?.floors]);
+  }, [route?.indoor?.buildingId, route?.indoor?.floors, route?.indoor?.remoteFloorId, route?.indoor?.remotePlanDataUri, currentIndoorFloorId]);
+
+  useEffect(() => {
+    const indoor = route?.indoor;
+    if (!indoor || indoor.remoteFloorId || !currentIndoorFloorId || !shouldDownloadIndoorFloor({
+      online: serverOnline, routeKey: indoorRouteKey, activeRouteKey: activeIndoorFloor?.routeKey,
+      floorId: currentIndoorFloorId, nearBuilding: nearIndoorBuilding,
+    })) return;
+    const controller = new AbortController();
+    void downloadIndoorFloor(indoor.buildingId, currentIndoorFloorId, controller.signal).then((data) => {
+      if (data && !controller.signal.aborted) setIndoorPlanUris({ [currentIndoorFloorId]: data.plan_data_uri });
+    }).catch((error) => {
+      if (!controller.signal.aborted) console.warn("Unable to download the current indoor floor:", error);
+    });
+    return () => controller.abort();
+  }, [route?.indoor?.buildingId, indoorRouteKey, activeIndoorFloor?.routeKey, currentIndoorFloorId, nearIndoorBuilding, serverOnline]);
 
   const indoorNavigationScript = `
     if (window.setIndoorNavigation) {
@@ -539,10 +590,25 @@ export default function LocationMap({
   const panelBottom = Math.max(controlsBottom, insets.bottom + 12);
   const upperBoundary = Math.max(insets.top + 12, hasRoute ? Math.max(150, controlsTop) : 132,
     layoutCurrent ? controlLayout.leftBottom + 8 : 0);
-  const indoorRouteKey = route?.indoor
-    ? `${route.indoor.buildingId}|${route.indoor.roomId}|${route.indoor.entryNodeId}` : null;
   const shownFloor = visibleIndoorFloor?.routeKey === indoorRouteKey
     ? route?.indoor?.floors.find((floor) => floor.id === visibleIndoorFloor.floorId) : undefined;
+  const chooseRemoteFloor = () => {
+    const levels = route?.indoor?.remoteFloorLevels ?? [];
+    const show = (index: number) => {
+      const remaining = levels.slice(index);
+      const shown = remaining.length > 3 ? remaining.slice(0, 2) : remaining;
+      const buttons = shown.map((floor) => ({ text: floor.label, onPress: () => {
+        if (!indoorRouteKey || !indoorNavigationActiveRef.current || floor.id === indoorFloorRef.current) return;
+        indoorFloorRef.current = floor.id;
+        setActiveIndoorFloor({ routeKey: indoorRouteKey, floorId: floor.id });
+        indoorPositionCallbackRef.current?.(true, floor.id);
+        webViewRef.current?.injectJavaScript(`if (window.setIndoorFloor) window.setIndoorFloor(${JSON.stringify(floor.id)}); true;`);
+      } }));
+      if (remaining.length > shown.length) buttons.push({ text: "More floors", onPress: () => show(index + shown.length) });
+      Alert.alert("Choose your current floor", "Select the floor you are on.", buttons, { cancelable: true });
+    };
+    if (levels.length) show(0);
+  };
   const availableControlsHeight = mapHeight > 0
     ? Math.max(0, mapHeight - upperBoundary - panelBottom) : MAP_CONTROLS_HEIGHT;
   const controlsHeight = Math.min(MAP_CONTROLS_HEIGHT, availableControlsHeight);
@@ -772,6 +838,10 @@ export default function LocationMap({
             onOpenSettings?.();
           } else if (data === "INDOOR_ROUTE_ACTIVE") {
             indoorNavigationActiveRef.current = true;
+            if (route?.indoor && indoorRouteKey) setActiveIndoorFloor({
+              routeKey: indoorRouteKey,
+              floorId: indoorFloorRef.current ?? route.indoor.startFloorId ?? route.indoor.entryFloorId,
+            });
             indoorPositionCallbackRef.current?.(true, indoorFloorRef.current ?? route?.indoor?.entryFloorId);
             if (indoorFloorRef.current) {
               webViewRef.current?.injectJavaScript(
@@ -780,6 +850,7 @@ export default function LocationMap({
             }
           } else if (data === "INDOOR_ROUTE_INACTIVE") {
             indoorNavigationActiveRef.current = false;
+            setActiveIndoorFloor(null);
             indoorPositionCallbackRef.current?.(false);
           } else if (data === "INDOOR_BUILDING_EXITED") {
             indoorFloorRef.current = route?.indoor?.entryFloorId;
@@ -793,6 +864,14 @@ export default function LocationMap({
       {shownFloor && (
         <View pointerEvents="none" accessible accessibilityLabel={`Map showing ${shownFloor.label}`}
           accessibilityLiveRegion="polite" style={styles.floorAnnouncement} />
+      )}
+      {needsManualFloor && currentIndoorFloorId && !!route?.indoor?.remoteFloorLevels?.length && (
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Choose your current floor"
+          accessibilityHint="Select your floor to load its indoor directions." onPress={chooseRemoteFloor}
+          style={[styles.floorButton, { top: controlsTop, right: insets.right + 12 },
+            theme.dark && { backgroundColor: presentation.tokens.surface, borderColor: presentation.tokens.outline }]}>
+          <Text style={[styles.floorButtonText, theme.dark && { color: presentation.tokens.text }]}>Choose floor</Text>
+        </TouchableOpacity>
       )}
       <View pointerEvents="box-none" style={[styles.controls,
         { left: insets.left + 12, bottom: panelBottom, width: accessibilityMode ? MAP_CONTROLS_WIDTH : MAP_ZOOM_CONTROLS_WIDTH, height: controlsHeight }]}>
@@ -814,4 +893,7 @@ const styles = StyleSheet.create({
   controlsContent: { alignItems: "flex-start" },
   controls: { position: "absolute", maxWidth: "94%" },
   floorAnnouncement: { position: "absolute", width: 1, height: 1 },
+  floorButton: { position: "absolute", minHeight: 48, paddingHorizontal: 14, justifyContent: "center",
+    backgroundColor: "#fff", borderColor: "#666", borderWidth: 1, borderRadius: 8 },
+  floorButtonText: { color: "#173e45", fontSize: 16, fontWeight: "600" },
 });

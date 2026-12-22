@@ -30,7 +30,7 @@ function engineHarness() {
 
 // Execute the real map hook and formatting/direction-generation code. Inject
 // processed GPS state at the speech boundary; filtering and routing are separate.
-function navigationHarness({ mode = 'standard', reader = false, routing, indoorRouting, indoorFloorRouting, nearbyIndoorStart, backgroundLoader, alert, saver = false, preferences = {} } = {}) {
+function navigationHarness({ mode = 'standard', reader = false, routing, indoorRouting, indoorFloorRouting, nearbyIndoorStart, backgroundLoader, alert, saver = false, preferences = {}, remoteData, online = !!remoteData } = {}) {
   const h = engineHarness();
   const slots = [];
   const stateSlots = new Map();
@@ -38,7 +38,7 @@ function navigationHarness({ mode = 'standard', reader = false, routing, indoorR
   let stateCursor = 0;
   let dirty = true;
   let result;
-  const positions = [], headings = [], haptics = [];
+  const positions = [], headings = [], haptics = [], remoteRequests = [];
   let now = 100000;
   const effects = [];
   const intervals = new Map();
@@ -64,6 +64,7 @@ function navigationHarness({ mode = 'standard', reader = false, routing, indoorR
       return slots[index].value;
     },
     useCallback: (callback, deps) => react.useMemo(() => callback, deps),
+    useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
     useEffect(callback, deps) {
       const index = cursor++;
       if (!slots[index] || !deps || deps.some((dep, i) => !Object.is(dep, slots[index].deps[i]))) {
@@ -106,13 +107,22 @@ function navigationHarness({ mode = 'standard', reader = false, routing, indoorR
       return plan;
     } },
     './navigation-speech': speechModule,
-    './indoor-routing': { getNearbyIndoorStart: (...args) => nearbyIndoorStart?.(...args) ?? null, getIndoorRoomRoute: (...args) => {
+    './indoor-routing': { hasIndoorRoomRoutingData: () => !!indoorRouting || !!indoorFloorRouting,
+      getNearbyIndoorStart: (...args) => nearbyIndoorStart?.(...args) ?? null, getIndoorRoomRoute: (...args) => {
       if (!indoorRouting) throw new Error('unexpected indoor route');
       return indoorRouting(...args);
     }, getIndoorRoomRouteFromFloor: (...args) => {
       if (!indoorFloorRouting) throw new Error('unexpected indoor-floor route');
       return indoorFloorRouting(...args);
     } },
+    './remote-indoor-route': compile('utils/remote-indoor-route.ts', {
+      'expo-constants': { __esModule: true, default: { expoConfig: { extra: { SERVER_IP: 'server', PORT: '8000' } } } },
+      'expo-secure-store': { getItemAsync: async () => 'token' },
+      './server-status': { isServerOnline: () => online },
+      './navigation-directions': compile('utils/navigation-directions.ts', {}),
+    }, { fetch: async (url) => { remoteRequests.push(url); return { ok: true, json: async () => remoteData }; } }),
+    './indoor-floor-download': { isNearIndoorFloor: () => false },
+    './server-status': { isServerOnline: () => online, subscribeServerStatus: () => () => {} },
     './navigation-directions': compile('utils/navigation-directions.ts', {}),
     './background-navigation': {
       syncBackgroundNavigation: async () => {},
@@ -126,9 +136,11 @@ function navigationHarness({ mode = 'standard', reader = false, routing, indoorR
   }, {
     setInterval(callback, ms) { const id = nextTimer++; intervals.set(id, { callback, ms }); return id; },
     clearInterval(id) { intervals.delete(id); },
+    setTimeout(callback, ms) { const id = nextTimer++; intervals.set(id, { callback, ms }); return id; },
+    clearTimeout(id) { intervals.delete(id); }, AbortController,
     Date: class extends Date { static now() { return now; } },
   });
-  const buildings = [{ id: 'library', name: 'Library', entrances: [{ name: 'Main', latitude: 0.0009, longitude: 0.0009, accessibility: true }], ...(indoorRouting ? { indoorBuildingId: 'unity-hall', indoorRoomId: 'floor-4-room-454' } : {}) }];
+  const buildings = [{ id: 'library', name: 'Library', entrances: [{ name: 'Main', latitude: 0.0009, longitude: 0.0009, accessibility: true, floor: 1 }], ...((indoorRouting || remoteData) ? { indoorBuildingId: 'unity-hall', indoorRoomId: 'floor-4-room-454' } : {}) }];
   function render() {
     let count = 0;
     while (dirty) {
@@ -144,8 +156,9 @@ function navigationHarness({ mode = 'standard', reader = false, routing, indoorR
   function inject(name, value) { slots[stateSlots.get(name)].value = value; dirty = true; }
   render();
   return {
-    h, module, intervals, flush, positions, headings, haptics,
+    h, module, intervals, flush, positions, headings, haptics, remoteRequests,
     async setSaver(value) { saver = value; dirty = true; await flush(); },
+    async setOnline(value) { online = value; dirty = true; await flush(); },
     async setPreferences(changes) { Object.assign(preferences, changes); dirty = true; await flush(); },
     async setForeground(value) { inject("foreground", value); await flush(); },
     get result() { return result; },
@@ -184,6 +197,58 @@ test('foreground rerouting reacts to two distinct accurate fixes about eight met
   assert.equal(calls.length, 1, 'a repeated fix must not trigger rerouting');
   await n.location(0.000077, 0.00045);
   assert.equal(calls.length, 2);
+});
+
+function remoteFloorFixture() {
+  return { building_id: 'unity-hall', floor: { id: 'floor-1', label: 'Floor 1', plan: {
+    asset: 'unity-hall/floor-1', widthPx: 100, heightPx: 100, placement: {
+      topLeft: { lat: .0009, lng: .0009 }, topRight: { lat: .0009, lng: .0019 }, bottomLeft: { lat: .0019, lng: .0009 },
+    },
+  } }, floor_levels: [{ id: 'floor-1', label: 'Floor 1' }, { id: 'floor-4', label: 'Floor 4' }],
+  plan_data_uri: 'data:image/webp;base64,AA==', pressure_profile: { floors: [
+    { floorId: 'floor-1', relativePressureHpa: 0 }, { floorId: 'floor-4', relativePressureHpa: 1.5 },
+  ] }, route: { room_id: 'floor-4-room-454', destination_floor_id: 'floor-4', geometry: [[.0009, .0009], [.001, .0009]],
+    connection_counts: [1, 2], remaining_distance: 20, remaining_duration: 30,
+    transition: { kind: 'elevator', floor_id: 'floor-4', floor_label: 'Floor 4' } } };
+}
+
+for (const mode of ['standard', 'accessibility']) test(`${mode}: a remote room starts as an entrance route and hands off when a fresh fix reaches it`, async () => {
+  const n = navigationHarness({ remoteData: remoteFloorFixture(), mode });
+  await n.start();
+  assert.equal(n.result.route.pendingIndoor.roomId, 'floor-4-room-454');
+  assert.equal(n.result.route.indoor, undefined);
+  assert.equal(n.result.routeError, '');
+  await n.location(.00072, .0009);
+  assert.equal(n.result.route.indoor.remoteFloorId, 'floor-1');
+  assert.equal(n.result.route.indoor.floors.length, 1);
+  assert.equal(n.result.route.pendingIndoor, undefined);
+  assert.equal(n.result.routeError, '');
+});
+
+test('a fix at the entrance automatically starts the indoor route', async () => {
+  const alerts = [];
+  const n = navigationHarness({ remoteData: remoteFloorFixture(), alert: (title) => alerts.push(title) });
+  await n.start();
+  await n.location(.0009, .0009);
+  assert.equal(n.remoteRequests.length, 1);
+  assert.equal(n.result.route.indoor.remoteFloorId, 'floor-1');
+  assert.equal(alerts.includes('Where are you now?'), false);
+});
+
+test('if the user has moved past the entrance while offline, confirm the floor before requesting it', async () => {
+  const alerts = [];
+  const n = navigationHarness({ remoteData: remoteFloorFixture(), online: false, alert: (title, _message, buttons) => alerts.push({ title, buttons }) });
+  await n.start();
+  await n.location(.0009, .0009);
+  await n.location(.00103, .0009);
+  await n.setOnline(true);
+  assert.equal(n.remoteRequests.length, 0);
+  const prompt = alerts.find(item => item.title === 'Where are you now?');
+  assert.ok(prompt);
+  prompt.buttons.find(button => button.text === 'At the entrance').onPress();
+  await n.flush();
+  assert.equal(n.remoteRequests.length, 1);
+  assert.equal(n.result.route.indoor.remoteFloorId, 'floor-1');
 });
 
 test('indoor arrival waits for both the room position and detected destination floor', async () => {

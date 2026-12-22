@@ -14,7 +14,7 @@ type IndoorRoom = {
   floor: string;
   doors: string[];
 };
-type IndoorFloor = {
+export type IndoorFloor = {
   id: string;
   ordinal?: number;
   label: string;
@@ -29,7 +29,7 @@ type IndoorFloor = {
     };
   };
 };
-type IndoorPressureProfile = {
+export type IndoorPressureProfile = {
   floors: { floorId: string; relativePressureHpa: number; sampleCount?: number;
     varianceHpa2?: number; lowDeltaHpa?: number; highDeltaHpa?: number;
     windowRangeP95Hpa?: number; windowVarianceP95Hpa2?: number }[];
@@ -84,6 +84,10 @@ for (const key of indoorDataContext.keys()) {
   }
 }
 
+export function hasIndoorRoomRoutingData(buildingId: string, roomId: string) {
+  return indoorDataByBuildingId.get(buildingId)?.rooms.some((room) => room.id === roomId && room.doors.length > 0) ?? false;
+}
+
 const floorPlanAssetModules = new Map<string, number>();
 for (const key of floorPlanAssetContext.keys()) {
   const assetKey = key
@@ -121,6 +125,9 @@ export type IndoorRouteDescriptor = {
   directions: DirectionStep[];
   entryPointIndex: number;
   requiresEntry?: boolean;
+  remoteFloorId?: string;
+  remotePlanDataUri?: string;
+  remoteFloorLevels?: { id: string; label: string }[];
 };
 
 export type IndoorBuildingRoomRoute = WalkingRoute & {
@@ -392,6 +399,7 @@ export function addIndoorRoomDestinations(buildings: Building[]): Building[] {
         entrances: building.entrances,
         indoorBuildingId: data.buildingId,
         indoorRoomId: room.id,
+        indoorFloorId: room.floor,
         indoorFloor: floor?.label ?? room.floor,
       };
     });

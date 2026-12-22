@@ -317,6 +317,7 @@ async function pickerHarness({ platform = 'ios', accessibilityControls = true, r
   const native = {
     Platform: { OS: platform }, StyleSheet: { create: (styles) => styles },
     useWindowDimensions: () => ({ fontScale: 1 }), Keyboard: { dismiss() {} },
+    AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
     Modal: 'Modal', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput',
     TouchableOpacity: 'TouchableOpacity', View: 'View', Alert: { alert() {} },
   };
@@ -330,7 +331,17 @@ async function pickerHarness({ platform = 'ios', accessibilityControls = true, r
       if (name === 'react') return react;
       if (name === 'react-native') return native;
       if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'Fragment' };
-      if (name === '@expo/vector-icons') return { Ionicons: 'Ionicons' };
+      if (name === '@expo/vector-icons/Ionicons') return { default: 'Ionicons' };
+      if (name === 'expo-router') return { useFocusEffect: callback => callback() };
+      if (name === '../hooks/use-app-theme') return { useAppTheme: () => ({}) };
+      if (name === '../theme/building-picker-theme') return { buildingPickerPresentation: () => ({ styles: value => value, color: value => value, colors: {} }) };
+      if (name === '../hooks/use-color-vision-palette') return {
+        useColorVisionPalette: () => ({ color: value => value, textColor: value => value, controlSurface: value => value, palette: {} }),
+        useColorVisionStyles: styles => styles,
+      };
+      if (name === '../utils/destination-search') return { searchDestinations: (buildings, query) => buildings.filter(building => building.name.toLowerCase().includes(query.toLowerCase())) };
+      if (name === '../utils/voice-routing-command') return { parseVoiceRoutingCommand() {} };
+      if (name === '../utils/voice-map-command') return { parseVoiceMapCommand() {} };
       if (name === 'expo-secure-store') return {
         getItemAsync: async () => JSON.stringify(['library']), setItemAsync: async () => {},
       };
@@ -354,6 +365,7 @@ async function pickerHarness({ platform = 'ios', accessibilityControls = true, r
     tree = exports.default({
       buildings, value, accessibilityControls, placeholder: 'Destination', onCancel() {},
       onChange(id) { value = id; selections.push(id); onSelect(id); },
+      navigationSpeech: { feedbackReporter: () => () => true }, onVoiceListeningChange: async () => {}, roomCatalogStatus: 'ready',
     });
     while (effects.length) effects.shift()();
     return tree;
@@ -380,7 +392,7 @@ async function pickerHarness({ platform = 'ios', accessibilityControls = true, r
     selections, render, modal,
     modalTitle() {
       return find((node) => node.type === 'Text' &&
-        ['Saved Locations', 'Choose a building'].includes(node.props.children), modal()).props.children;
+        ['Saved Locations', 'Choose a destination'].includes(node.props.children), modal()).props.children;
     },
     modalRows() {
       return nodes(modal(), (node) => node.type === 'Text' &&
@@ -437,7 +449,7 @@ for (const reduceMotion of [false, true]) {
     order.push('native-restore-saved');
     picker.modal().props.onDismiss();
     picker.render();
-    assert.equal(picker.modalTitle(), 'Choose a building');
+    assert.equal(picker.modalTitle(), 'Choose a destination');
     assert.deepEqual(picker.modalRows(), ['Library', 'Gym']);
     assert.deepEqual(order, ['native-restore-saved', 'route-start', 'summary-mounted']);
     assert.deepEqual(picker.selections, ['library']);
@@ -450,7 +462,7 @@ for (const reduceMotion of [false, true]) {
     assert.deepEqual(picker.modalRows(), ['Library']);
     picker.modal().props.onDismiss();
     picker.render();
-    assert.equal(picker.modalTitle(), 'Choose a building');
+    assert.equal(picker.modalTitle(), 'Choose a destination');
     assert.deepEqual(picker.selections, ['library'], 'closing without selecting must not replay a consumed selection');
     // Route cancellation and another selection of the same saved location.
     navigation.render(null);
@@ -524,7 +536,7 @@ test('iOS request-close keeps Saved content until dismissal without selecting a 
   assert.equal(picker.selections.length, 0);
   picker.modal().props.onDismiss();
   picker.render();
-  assert.equal(picker.modalTitle(), 'Choose a building');
+  assert.equal(picker.modalTitle(), 'Choose a destination');
   assert.equal(picker.selections.length, 0);
 });
 
@@ -533,10 +545,10 @@ test('Android Saved selection and close retain their immediate filter reset beha
   picker.openSaved();
   picker.selectModalRow();
   assert.deepEqual(picker.selections, ['library']);
-  assert.equal(picker.modalTitle(), 'Choose a building');
+  assert.equal(picker.modalTitle(), 'Choose a destination');
   picker.openSaved();
   picker.closeModal();
-  assert.equal(picker.modalTitle(), 'Choose a building');
+  assert.equal(picker.modalTitle(), 'Choose a destination');
   picker.openSaved();
   picker.requestClose();
   assert.equal(picker.modalTitle(), 'Saved Locations', 'Android request-close behavior is unchanged');

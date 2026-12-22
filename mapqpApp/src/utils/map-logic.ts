@@ -6,7 +6,7 @@ import * as SecureStore from "expo-secure-store";
 import * as Haptics from "expo-haptics";
 import * as Location from "expo-location";
 import { managedSpeechEngine } from "./managed-speech";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AccessibilityInfo, Alert, AppState, Platform, Vibration } from "react-native";
 import { getMotionHeading, getRelaxedRoutingPreferences, getRoutingPreferences, routeBetween, WalkingRoute, RoutingPreferences } from "./routing";
 import { useFocusEffect } from "expo-router";
@@ -14,7 +14,10 @@ import { useFocusEffect } from "expo-router";
 import { NavigationSpeech, initialSpeechStages, type StepSpeechStage } from "./navigation-speech";
 import { syncBackgroundNavigation, stopBackgroundNavigation, getSavedBackgroundRoute } from "./background-navigation";
 import { addNavigationExitListener, consumeNavigationExit } from "../../modules/navigation-notification";
-import { getIndoorRoomRoute, getIndoorRoomRouteFromFloor, getNearbyIndoorStart, type IndoorRouteDescriptor } from "./indoor-routing";
+import { getIndoorRoomRoute, getIndoorRoomRouteFromFloor, getNearbyIndoorStart, hasIndoorRoomRoutingData, type IndoorRouteDescriptor } from "./indoor-routing";
+import { applyRemoteIndoorFloor, fetchRemoteIndoorFloor, type PendingIndoorRoute } from "./remote-indoor-route";
+import { isNearIndoorFloor } from "./indoor-floor-download";
+import { isServerOnline, subscribeServerStatus } from "./server-status";
 
 export type Point = {
   latitude: number;
@@ -30,6 +33,7 @@ export type RoutePlan = WalkingRoute & {
   origin: Point;
   destination: Point;
   indoor?: IndoorRouteDescriptor;
+  pendingIndoor?: PendingIndoorRoute;
 };
 
 export type Building = {
@@ -45,6 +49,7 @@ export type Building = {
   indoorBuildingId?: string;
   indoorRoomId?: string;
   indoorFloor?: string;
+  indoorFloorId?: string;
   indoorRooms?: readonly Building[];
 };
 
@@ -84,6 +89,7 @@ type RouteCandidate = WalkingRoute & {
   origin: Point;
   destination: Point;
   indoor?: IndoorRouteDescriptor;
+  pendingIndoor?: PendingIndoorRoute;
 };
 
 const BASE_MAX_SAMPLE_AGE_MS = 20_000;
@@ -401,6 +407,10 @@ export function useMapNavigation(buildings: Building[]) {
   const indoorPositionRef = useRef<{ buildingId: string; roomId: string; floorId: string } | null>(null);
   const [indoorNavigationActive, setIndoorNavigationActive] = useState(false);
   const [detectedIndoorFloor, setDetectedIndoorFloor] = useState<string | undefined>();
+  const [remoteRefresh, setRemoteRefresh] = useState(0);
+  const remoteAppliedRefresh = useRef(0);
+  const lastRemoteRerouteAttempt = useRef(0);
+  const serverOnline = useSyncExternalStore(subscribeServerStatus, isServerOnline, isServerOnline);
   const onIndoorPositionChange = useCallback((active: boolean, floorId?: string) => {
     const indoor = activeRouteRef.current?.indoor;
     const previousPosition = indoorPositionRef.current;
@@ -414,7 +424,7 @@ export function useMapNavigation(buildings: Building[]) {
         previousPosition.roomId === indoorPositionRef.current.roomId &&
         previousPosition.floorId !== indoorPositionRef.current.floorId) {
       offRouteCountRef.current = 0;
-      void planRouteRef.current(latestLocationRef.current ?? undefined);
+      if (!indoor?.remoteFloorId) void planRouteRef.current(latestLocationRef.current ?? undefined);
     }
   }, []);
   const [routeDestinationBuilding, setRouteDestinationBuilding] = useState<string | null>(null);
@@ -606,9 +616,49 @@ export function useMapNavigation(buildings: Building[]) {
     try {
       const origin = { latitude: activeCoords.latitude, longitude: activeCoords.longitude, label: "Your current location" };
       let startingIndoor: { floorId: string; entranceNodeId: string } | null = null;
+      let remoteStartingFloor: string | undefined;
       const previousIndoorPosition = indoorPositionRef.current;
       const previousIndoorRoute = activeRouteRef.current?.indoor;
-      if (newRoute && selectedBuilding.indoorBuildingId && selectedBuilding.indoorRoomId) {
+      if (newRoute && selectedBuilding.indoorBuildingId && selectedBuilding.indoorRoomId &&
+          !hasIndoorRoomRoutingData(selectedBuilding.indoorBuildingId, selectedBuilding.indoorRoomId)) {
+        if (previousIndoorPosition?.buildingId === selectedBuilding.indoorBuildingId) {
+          remoteStartingFloor = previousIndoorPosition.floorId;
+        } else if (selectedBuilding.entrances.some((entrance) =>
+          getDistanceFromLatLonInMeters(origin.latitude, origin.longitude, entrance.latitude, entrance.longitude) <= 20)) {
+          const floors = Array.from(new Map(buildings.filter((building) =>
+            building.indoorBuildingId === selectedBuilding.indoorBuildingId && building.indoorFloorId)
+            .map((building) => [building.indoorFloorId!, { id: building.indoorFloorId!, label: building.indoorFloor ?? building.indoorFloorId! }])).values())
+            .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+          if (floors.length) {
+            const choice = await new Promise<string | null>((resolve) => {
+              const finish = (value: string | null) => {
+                if (indoorStartAnswerRef.current !== finish) return;
+                indoorStartAnswerRef.current = null;
+                resolve(value);
+              };
+              indoorStartAnswerRef.current = finish;
+              const chooseFloor = (index: number) => {
+                const remaining = floors.slice(index);
+                const shown = remaining.length > 3 ? remaining.slice(0, 2) : remaining;
+                const buttons = shown.map((floor) => ({ text: floor.label, onPress: () => finish(floor.id) }));
+                if (remaining.length > shown.length) buttons.push({ text: "More floors", onPress: () => chooseFloor(index + shown.length) });
+                Alert.alert("Choose your current floor", "Which floor are you on?", buttons,
+                  { cancelable: true, onDismiss: () => finish(null) });
+              };
+              Alert.alert("Are you inside the building?", "Choose your starting location for this room route.", [
+                { text: "Cancel", style: "cancel", onPress: () => finish(null) },
+                { text: "Outside", onPress: () => finish("outside") },
+                { text: "Inside", onPress: () => chooseFloor(0) },
+              ], { cancelable: true, onDismiss: () => finish(null) });
+            });
+            if (!isCurrentRequest()) return;
+            if (choice === null) { handleCancelRoute(); return; }
+            if (choice !== "outside") remoteStartingFloor = choice;
+          }
+        }
+      }
+      if (newRoute && selectedBuilding.indoorBuildingId && selectedBuilding.indoorRoomId &&
+          hasIndoorRoomRoutingData(selectedBuilding.indoorBuildingId, selectedBuilding.indoorRoomId)) {
         if (previousIndoorPosition?.buildingId === selectedBuilding.indoorBuildingId && previousIndoorRoute) {
           startingIndoor = { floorId: previousIndoorPosition.floorId, entranceNodeId: previousIndoorRoute.entryNodeId };
         } else {
@@ -649,6 +699,16 @@ export function useMapNavigation(buildings: Building[]) {
       const findCandidates = async (options: RoutingPreferences) => {
         const indoorPosition = indoorPositionRef.current;
         const previousIndoor = activeRouteRef.current?.indoor;
+        if (remoteStartingFloor && selectedBuilding.indoorBuildingId && selectedBuilding.indoorRoomId) {
+          const parent = buildings.find((building) => building.id === selectedBuilding.indoorBuildingId && !building.indoorRoomId);
+          const point: [number, number] = [origin.latitude, origin.longitude];
+          return [{ origin, destination: origin, geometry: [point, point],
+            navigationPath: [{ coordinate: point, connectionCount: 1 }, { coordinate: point, connectionCount: 1 }],
+            distance: 0, duration: 0,
+            pendingIndoor: { buildingId: selectedBuilding.indoorBuildingId, roomId: selectedBuilding.indoorRoomId,
+              buildingName: parent?.name ?? selectedBuilding.name, roomName: selectedBuilding.name,
+              entryFloorId: remoteStartingFloor, entryPoint: origin, alreadyInside: true } }];
+        }
         if (startingIndoor && selectedBuilding.indoorBuildingId && selectedBuilding.indoorRoomId) {
           try {
             const indoor = getIndoorRoomRouteFromFloor(selectedBuilding.indoorBuildingId, selectedBuilding.indoorRoomId,
@@ -694,6 +754,19 @@ export function useMapNavigation(buildings: Building[]) {
           }
           if (!selectedBuilding.indoorRoomId || !selectedBuilding.indoorBuildingId) {
             throw new Error("Indoor room destination data is incomplete.");
+          }
+
+          if (!hasIndoorRoomRoutingData(selectedBuilding.indoorBuildingId, selectedBuilding.indoorRoomId)) {
+            const parent = buildings.find((building) => building.id === selectedBuilding.indoorBuildingId && !building.indoorRoomId);
+            return {
+              ...outdoorRoute, origin, destination,
+              pendingIndoor: {
+                buildingId: selectedBuilding.indoorBuildingId, roomId: selectedBuilding.indoorRoomId,
+                buildingName: parent?.name ?? selectedBuilding.name, roomName: selectedBuilding.name,
+                entryFloorId: Number.isFinite(entrance.floor) ? `floor-${entrance.floor}` : null,
+                entryPoint: destination,
+              },
+            };
           }
 
           const indoorRoute = getIndoorRoomRoute(
@@ -765,7 +838,9 @@ export function useMapNavigation(buildings: Building[]) {
       surveyRouteJourneyRef.current = surveyJourneyRef.current;
       setRoute(selectedRoute);
       setRouteDestinationBuilding(targetBuilding);
-      const steps = generateRouteDirections(selectedRoute.geometry, selectedRoute.navigationPath, selectedRoute.indoor);
+      const steps = generateRouteDirections(selectedRoute.geometry, selectedRoute.navigationPath, selectedRoute.indoor)
+        .map((step) => selectedRoute.pendingIndoor && step.instruction === "Arrive at destination"
+          ? { ...step, instruction: "Continue to the building entrance" } : step);
       setRouteSteps(steps);
       setCurrentRouteIndex(0);
       const newNavigation = spokenDestinationRef.current !== targetBuilding;
@@ -818,6 +893,112 @@ export function useMapNavigation(buildings: Building[]) {
   useEffect(() => { planRouteRef.current = planRoute; }, [planRoute]);
   useEffect(() => { currentRouteIndexRef.current = currentRouteIndex; }, [currentRouteIndex]);
 
+  const [remoteAttempt, setRemoteAttempt] = useState(0);
+  const [confirmedPendingFloorFor, setConfirmedPendingFloorFor] = useState<string | null>(null);
+  const pendingReachedEntranceRef = useRef<string | null>(null);
+  const indoorFix = coordinates?.indoorPresenceFix;
+  const fixUsable = !!indoorFix && Number.isFinite(indoorFix.latitude) && Number.isFinite(indoorFix.longitude) &&
+    Number.isFinite(indoorFix.timestamp) && Date.now() - indoorFix.timestamp <= BASE_MAX_SAMPLE_AGE_MS &&
+    indoorFix.timestamp <= Date.now() + 5000 && Number.isFinite(indoorFix.accuracy) && indoorFix.accuracy! >= 0 && indoorFix.accuracy! <= 30;
+  const pendingNear = !!route?.pendingIndoor && !!indoorFix && fixUsable &&
+    getDistanceFromLatLonInMeters(indoorFix.latitude, indoorFix.longitude,
+      route.pendingIndoor.entryPoint.latitude, route.pendingIndoor.entryPoint.longitude) <= 30;
+  const pendingAtEntrance = !!route?.pendingIndoor && !!indoorFix && fixUsable &&
+    getDistanceFromLatLonInMeters(indoorFix.latitude, indoorFix.longitude,
+      route.pendingIndoor.entryPoint.latitude, route.pendingIndoor.entryPoint.longitude) <= 8;
+  useEffect(() => {
+    if (route?.pendingIndoor && !route.pendingIndoor.alreadyInside && pendingAtEntrance && route.navigationId) {
+      pendingReachedEntranceRef.current = route.navigationId;
+    }
+  }, [route?.navigationId, route?.pendingIndoor?.alreadyInside, pendingAtEntrance]);
+  const requiresPendingFloorConfirmation = !!route?.pendingIndoor && !route.pendingIndoor.alreadyInside &&
+    !!route.navigationId && confirmedPendingFloorFor !== route.navigationId &&
+    (!pendingAtEntrance && pendingReachedEntranceRef.current === route.navigationId);
+  const remoteCurrentFloor = route?.indoor?.remoteFloorId
+    ? route.indoor.floors.find((floor) => floor.id === route.indoor?.remoteFloorId) : undefined;
+  const remoteNear = !!indoorFix && fixUsable && isNearIndoorFloor(indoorFix.latitude, indoorFix.longitude, remoteCurrentFloor?.plan.placement);
+  const requestedRemoteFloor = route?.pendingIndoor?.entryFloorId ??
+    (route?.indoor?.remoteFloorId && detectedIndoorFloor &&
+      (detectedIndoorFloor !== route.indoor.remoteFloorId || remoteRefresh !== remoteAppliedRefresh.current)
+      ? detectedIndoorFloor : null);
+  const shouldFetchRemoteFloor = !!route && !!requestedRemoteFloor && serverOnline && trackingEnabled &&
+    !requiresPendingFloorConfirmation && (route.pendingIndoor ? pendingNear : remoteNear);
+
+  useEffect(() => {
+    if (!route?.pendingIndoor || !route.navigationId || !requiresPendingFloorConfirmation ||
+        !pendingNear || !serverOnline || !trackingEnabled || !indoorFix) return;
+    const navigationId = route.navigationId;
+    const pending = route.pendingIndoor;
+    let active = true;
+    const floors = Array.from(new Map(buildings.filter((building) =>
+      building.indoorBuildingId === pending.buildingId && building.indoorFloorId)
+      .map((building) => [building.indoorFloorId!, { id: building.indoorFloorId!, label: building.indoorFloor ?? building.indoorFloorId! }])).values())
+      .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+    const confirm = (floorId: string, inside: boolean) => {
+      const current = activeRouteRef.current;
+      if (!active || !current?.pendingIndoor || current.navigationId !== navigationId || isRouteCancelledRef.current) return;
+      if (inside) {
+        const fix = latestLocationRef.current;
+        if (!fix) return;
+        setRoute({ ...current, pendingIndoor: { ...current.pendingIndoor, entryFloorId: floorId,
+          entryPoint: { latitude: fix.latitude, longitude: fix.longitude, label: "Your current location" }, alreadyInside: true } });
+      }
+      setConfirmedPendingFloorFor(navigationId);
+    };
+    const chooseFloor = (index: number) => {
+      const remaining = floors.slice(index);
+      const shown = remaining.length > 3 ? remaining.slice(0, 2) : remaining;
+      const buttons = shown.map((floor) => ({ text: floor.label, onPress: () => confirm(floor.id, true) }));
+      if (remaining.length > shown.length) buttons.push({ text: "More floors", onPress: () => chooseFloor(index + shown.length) });
+      Alert.alert("Choose your current floor", "Which floor are you on?", buttons, { cancelable: true });
+    };
+    const options = [];
+    if (pending.entryFloorId) options.push({ text: "At the entrance", onPress: () => confirm(pending.entryFloorId!, false) });
+    if (floors.length) options.push({ text: "Inside", onPress: () => chooseFloor(0) });
+    if (options.length) Alert.alert("Where are you now?", "Indoor directions are ready. Confirm your floor before loading its plan.", options, { cancelable: true });
+    return () => { active = false; };
+  }, [route?.navigationId, requiresPendingFloorConfirmation, pendingNear, serverOnline, trackingEnabled]);
+
+  useEffect(() => {
+    if (!route || !requestedRemoteFloor || !shouldFetchRemoteFloor || !indoorFix) return;
+    const pending = route.pendingIndoor;
+    const indoor = route.indoor;
+    const buildingId = pending?.buildingId ?? indoor?.buildingId;
+    const roomId = pending?.roomId ?? indoor?.roomId;
+    if (!buildingId || !roomId) return;
+    const expectedRequestId = routeRequestIdRef.current;
+    const requestPosition = pending ? pending.entryPoint : { latitude: indoorFix.latitude, longitude: indoorFix.longitude };
+    const avoidStairs = routePolicyRef.current?.accessibleOnly ?? routingPreferencesRef.current.avoidStairs;
+    const controller = new AbortController();
+    let disposed = false, applied = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    void fetchRemoteIndoorFloor(buildingId, requestedRemoteFloor, roomId, requestPosition, avoidStairs, controller.signal)
+      .then((data) => {
+        const current = activeRouteRef.current;
+        if (!data || controller.signal.aborted || disposed || !current || current !== route ||
+            routeRequestIdRef.current !== expectedRequestId || isRouteCancelledRef.current ||
+            destinationBuildingRef.current !== route.previewKey ||
+            (!pending && indoorPositionRef.current?.floorId !== requestedRemoteFloor)) return;
+        const updated = applyRemoteIndoorFloor(current, data, requestPosition, avoidStairs);
+        remoteAppliedRefresh.current = remoteRefresh;
+        setRoute(updated);
+        setRouteSteps(generateRouteDirections(updated.geometry, updated.navigationPath, updated.indoor));
+        setCurrentRouteIndex(pending ? Math.min(currentRouteIndexRef.current, updated.indoor!.entryPointIndex) : 0);
+        offRouteCountRef.current = 0;
+        spokenStagesRef.current = {};
+        applied = true;
+      }).catch((error) => {
+        if (!controller.signal.aborted && !disposed) console.warn("Unable to load the current indoor route:", error);
+      }).finally(() => {
+        clearTimeout(timeout);
+        if (!disposed && !applied) retryTimer = setTimeout(() => setRemoteAttempt((value) => value + 1), 15000);
+      });
+    return () => { disposed = true; clearTimeout(timeout); if (retryTimer) clearTimeout(retryTimer); controller.abort(); };
+    // Position changes within the same proximity region must not cancel the request.
+  }, [route?.navigationId, route?.pendingIndoor?.roomId, route?.indoor?.remoteFloorId,
+    requestedRemoteFloor, shouldFetchRemoteFloor, remoteRefresh, remoteAttempt]);
+
   const onIndoorBuildingExit = useCallback(() => {
     const current = activeRouteRef.current;
     if (!current?.indoor || isRouteCancelledRef.current ||
@@ -850,6 +1031,10 @@ export function useMapNavigation(buildings: Building[]) {
     navigationSpeech.cancel();
     void stopBackgroundNavigation().catch(error => console.warn("Unable to stop background navigation", error));
     offRouteCountRef.current = 0;
+    if (activeRouteRef.current?.indoor?.remoteFloorId) {
+      setRemoteRefresh((value) => value + 1);
+      return;
+    }
     void planRouteRef.current(latestLocationRef.current ?? undefined, false, true);
   }, [avoidStairs, avoidIndoorRoutes, avoidInaccessibleCrosswalks, answerRouteAlternative, navigationSpeech]);
 
@@ -901,6 +1086,13 @@ export function useMapNavigation(buildings: Building[]) {
         if (!initialLocationSet.current) { setMapCenter({ latitude: displayLat, longitude: displayLng }); initialLocationSet.current = true; }
         if (routeGeometryRef.current && !isReroutingRef.current && destinationBuildingRef.current) {
           const activeRoute = activeRouteRef.current;
+          if (activeRoute?.indoor?.remoteFloorId && indoorPositionRef.current &&
+              activeRoute.indoor.remoteFloorId !== indoorPositionRef.current.floorId) {
+            // The previous floor is intentionally hidden while the new one loads.
+            offRouteCountRef.current = 0;
+            setError("");
+            return;
+          }
           const range = activeRoute && indoorPositionRef.current ? routeProgressRange(activeRoute, indoorPositionRef.current.floorId)
             : { start: 0, end: routeGeometryRef.current.length - 1 };
           const currentGeometry = routeGeometryRef.current.slice(range.start, range.end + 1);
@@ -909,8 +1101,15 @@ export function useMapNavigation(buildings: Building[]) {
             lastOffRouteFixRef.current = location.timestamp;
             offRouteCountRef.current += 1;
             if (offRouteCountRef.current >= 2) {
-              isReroutingRef.current = true;
               offRouteCountRef.current = 0;
+              if (activeRoute?.indoor?.remoteFloorId) {
+                if (Date.now() - lastRemoteRerouteAttempt.current >= 15000) {
+                  lastRemoteRerouteAttempt.current = Date.now();
+                  setRemoteRefresh((value) => value + 1);
+                }
+                return;
+              }
+              isReroutingRef.current = true;
               if (rerouteVibrationRef.current && Platform.OS !== "web") {
                 void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => Vibration.vibrate(150));
               }
@@ -1026,6 +1225,7 @@ export function useMapNavigation(buildings: Building[]) {
       } : undefined,
       indoorEntryReached: !!route.indoor &&
         (route.indoor.requiresEntry === false || currentRouteIndexRef.current > route.indoor.entryPointIndex),
+      pendingIndoor: !!route.pendingIndoor,
       destination: route.destination.label,
       units: distanceUnits,
       guidanceDistance, arrivalVibration,
@@ -1072,7 +1272,7 @@ export function useMapNavigation(buildings: Building[]) {
     Number.isFinite(actualLocation.latitude) && Number.isFinite(actualLocation.longitude)
     ? Math.max(routeDistanceToNextStep, getDistanceFromLatLonInMeters(actualLocation.latitude, actualLocation.longitude,
       route.destination.latitude, route.destination.longitude)) : routeDistanceToNextStep;
-  const arrivalConfirmed = !!route && nextStep?.instruction === "Arrive at destination" && !!coordinates &&
+  const arrivalConfirmed = !!route && !route.pendingIndoor && nextStep?.instruction === "Arrive at destination" && !!coordinates &&
     distToNextStepMeters <= 5 && (!route.indoor || isAtIndoorRoom(route, actualLocation, detectedIndoorFloor, Date.now()));
 
   const currentGuidanceRef = useRef({ route, nextStep, arrivalConfirmed });

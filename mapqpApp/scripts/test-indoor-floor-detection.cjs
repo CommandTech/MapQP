@@ -30,17 +30,21 @@ async function startDetector(profile, startFloorId, options = {}) {
   let removed = false;
   const floorChanges = [];
   const injectedScripts = [];
+  const manualFloorStatus = [];
   const context = {
     route: { indoor: {
       buildingId: 'building', buildingName: 'Building', roomId: 'room', entryFloorId: profile ? 'floor-1' : 'one', startFloorId,
       requiresEntry: options.requiresEntry, entryPoint: options.entryPoint,
-      floors: profile ? profile.map(({ floorId }) => ({ id: floorId })) : [{ id: 'one' }, { id: 'two' }],
+      remoteFloorId: options.remote ? (startFloorId ?? 'floor-1') : undefined,
+      floors: profile ? (options.remote ? [{ id: startFloorId ?? 'floor-1' }] : profile.map(({ floorId }) => ({ id: floorId }))) : [{ id: 'one' }, { id: 'two' }],
       pressureProfile: { floors: profile ?? [
         { floorId: 'one', relativePressureHpa: 0 },
         { floorId: 'two', relativePressureHpa: 0.5 },
       ] },
     } },
     indoorNavigationActiveRef: { current: options.active ?? true },
+    setActiveIndoorFloor() {},
+    setNeedsManualFloor(value) { manualFloorStatus.push(value); },
     indoorFloorRef: { current: startFloorId ?? (profile ? 'floor-1' : 'one') },
     indoorPresenceSession: 0,
     indoorPositionCallbackRef: { current: (_, floorId) => floorChanges.push(floorId) },
@@ -50,7 +54,7 @@ async function startDetector(profile, startFloorId, options = {}) {
     getIndoorFloorRouteGeometry: () => ({}),
     getDistanceFromLatLonInMeters: (lat1, lng1, lat2, lng2) => Math.hypot(lat1 - lat2, lng1 - lng2) * 111195,
     Barometer: {
-      isAvailableAsync: async () => true,
+      isAvailableAsync: async () => options.available ?? true,
       setUpdateInterval(value) { interval = value; },
       addListener(callback) {
         listener = callback;
@@ -65,6 +69,7 @@ async function startDetector(profile, startFloorId, options = {}) {
     interval,
     floorChanges,
     injectedScripts,
+    manualFloorStatus,
     sample(pressure, elapsed = 0.2) { timestamp += elapsed; listener({ pressure, timestamp }); },
     get time() { return timestamp; },
     activate() { context.indoorNavigationActiveRef.current = true; },
@@ -82,6 +87,23 @@ async function startDetector(profile, startFloorId, options = {}) {
     wasRemoved: () => removed,
   };
 }
+
+test('remote routing detects the next floor without loading its plan first', async () => {
+  const profile = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/unity-pressure-profile.json'), 'utf8')).pressureProfile.floors;
+  const detector = await startDetector(profile, 'floor-1', { remote: true });
+  for (let i = 0; i < 20; i++) detector.sample(1000);
+  for (let i = 0; i < 15; i++) detector.sample(1000 - profile.find(item => item.floorId === 'floor-4').relativePressureHpa);
+  assert.deepEqual(detector.floorChanges, ['floor-4']);
+  assert.ok(detector.injectedScripts.some(script => script.includes('setIndoorFloor("floor-4")')));
+  detector.cleanup();
+});
+
+test('remote routing offers manual floor selection when the barometer is unavailable', async () => {
+  const profile = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/unity-pressure-profile.json'), 'utf8')).pressureProfile.floors;
+  const detector = await startDetector(profile, 'floor-1', { remote: true, available: false });
+  assert.equal(detector.manualFloorStatus.at(-1), true);
+  detector.cleanup();
+});
 
 test('rejects fluctuating readings and accepts a sustained floor change', async () => {
   const detector = await startDetector();
@@ -104,7 +126,7 @@ test('rejects fluctuating readings and accepts a sustained floor change', async 
 
 test('recorded floor samples detect travel from any known starting floor', async () => {
   const recordings = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/unity-pressure-samples.json'), 'utf8'));
-  const profile = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/data/unity-hall-route-points.json'), 'utf8')).pressureProfile.floors;
+  const profile = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/unity-pressure-profile.json'), 'utf8')).pressureProfile.floors;
   const failures = [];
   for (const [start, initialSamples] of Object.entries(recordings)) {
     const startFloor = Number(start.match(/UH(\d)/)[1]);
@@ -136,7 +158,7 @@ test('slow floor changes and reroutes retain calibration in both directions', as
 
 test('recorded Unity Hall pressure samples distinguish floors from either first-floor baseline', async () => {
   const recordings = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/unity-pressure-samples.json'), 'utf8'));
-  const profile = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/data/unity-hall-route-points.json'), 'utf8')).pressureProfile.floors;
+  const profile = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/unity-pressure-profile.json'), 'utf8')).pressureProfile.floors;
   for (const entrance of ['PressureUH1E', 'PressureUH1S']) {
     for (const [name, samples] of Object.entries(recordings)) {
       const floor = Number(name.match(/UH(\d)/)[1]);
@@ -160,7 +182,7 @@ test('a stable pressure between calibrated floors does not switch floors', async
 });
 
 test('a reading between two upper floors is not mistaken for either one', async () => {
-  const profile = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/data/unity-hall-route-points.json'), 'utf8')).pressureProfile.floors;
+  const profile = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/unity-pressure-profile.json'), 'utf8')).pressureProfile.floors;
   const detector = await startDetector(profile);
   for (let i = 0; i < 20; i++) detector.sample(1000);
   const ambiguous = 1000 - (profile[1].relativePressureHpa + profile[2].relativePressureHpa) / 2;
@@ -199,7 +221,7 @@ test('per-floor window variance rejects unstable readings and accepts recorded l
 
 test('a weather or device pressure offset does not change recorded floor detection', async () => {
   const recordings = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/unity-pressure-samples.json'), 'utf8'));
-  const profile = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/data/unity-hall-route-points.json'), 'utf8')).pressureProfile.floors;
+  const profile = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/unity-pressure-profile.json'), 'utf8')).pressureProfile.floors;
   const detector = await startDetector(profile);
   for (const sample of recordings.PressureUH1E) detector.sample(sample + 37);
   for (const sample of recordings.PressureUH4S) detector.sample(sample + 37);
@@ -208,7 +230,7 @@ test('a weather or device pressure offset does not change recorded floor detecti
 });
 
 test('an elevator can reach floor five when its stable pressure differs modestly from the recorded mean', async () => {
-  const profile = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/data/unity-hall-route-points.json'), 'utf8')).pressureProfile.floors;
+  const profile = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/unity-pressure-profile.json'), 'utf8')).pressureProfile.floors;
   const detector = await startDetector(profile);
   for (let i = 0; i < 20; i++) detector.sample(1000);
   for (let i = 1; i <= 12; i++) detector.sample(1000 - 1.88 * i / 12);
@@ -219,7 +241,7 @@ test('an elevator can reach floor five when its stable pressure differs modestly
 });
 
 test('a settled fifth-floor reading changes the floor within 1.5 seconds at 200 ms intervals', async () => {
-  const profile = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/data/unity-hall-route-points.json'), 'utf8')).pressureProfile.floors;
+  const profile = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/unity-pressure-profile.json'), 'utf8')).pressureProfile.floors;
   const detector = await startDetector(profile);
   for (let i = 0; i < 10; i++) detector.sample(1000);
   for (let i = 1; i <= 12; i++) detector.sample(1000 - 1.88 * i / 12);
@@ -245,7 +267,7 @@ test('fast bursts still require a sustained candidate and a sensor gap clears st
 });
 
 test('an outdoor route calibrates near the entrance, not while far away', async () => {
-  const profile = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/data/unity-hall-route-points.json'), 'utf8')).pressureProfile.floors;
+  const profile = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/unity-pressure-profile.json'), 'utf8')).pressureProfile.floors;
   const detector = await startDetector(profile, 'floor-1', { active: false, entryPoint: { latitude: 0, longitude: 0 } });
   detector.position(0.001, 0);
   for (let i = 0; i < 20; i++) detector.sample(1000);
@@ -258,7 +280,7 @@ test('an outdoor route calibrates near the entrance, not while far away', async 
 });
 
 test('a known indoor start is calibrated before the map overlay activates', async () => {
-  const profile = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/data/unity-hall-route-points.json'), 'utf8')).pressureProfile.floors;
+  const profile = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/unity-pressure-profile.json'), 'utf8')).pressureProfile.floors;
   const detector = await startDetector(profile, 'floor-1', { active: false, requiresEntry: false });
   for (let i = 0; i < 20; i++) detector.sample(1000);
   detector.activate();

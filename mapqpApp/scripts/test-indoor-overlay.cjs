@@ -47,7 +47,7 @@ function createMap() {
     console: { error() {} },
     routeData: null, indoorRouteData: null, indoorPlanUris: {}, indoorOverlay: null,
     indoorRouteLines: [], indoorRouteOutlines: [], indoorTraversedLines: [],
-    indoorRouteKey: null, indoorFloorId: null, indoorOverlayActivated: false,
+    indoorRouteKey: null, indoorFloorId: null, indoorPendingFloorId: null, indoorOverlayActivated: false,
     indoorInitialFitPending: false, indoorZoomActive: false,
     floorLabelFontScale: 1,
     OUTDOOR_MIN_ZOOM: 0, OUTDOOR_MAX_ZOOM: 19, INDOOR_MIN_ZOOM: 18, INDOOR_MAX_ZOOM: 22,
@@ -100,6 +100,7 @@ test('a reloaded map restores the detected floor when indoor navigation activate
   const reported = [];
   vm.runInNewContext(ts.transpileModule(activeHandler, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText, {
     indoorNavigationActiveRef: { current: false }, indoorFloorRef: { current: '2' },
+    indoorRouteKey: 'building|room|entry', setActiveIndoorFloor() {},
     indoorPositionCallbackRef: { current: (active, floor) => reported.push([active, floor]) },
     route: { indoor: route }, webViewRef: { current: { injectJavaScript: code => vm.runInNewContext(code, context) } },
   });
@@ -276,9 +277,26 @@ test('changing floors preserves the indoor zoom until the plan is unavailable', 
   assert.deepEqual([map.minZoom, map.maxZoom, map.zoom], [0, 19, 19]);
 });
 
+test('remote floor changes hide the old plan until the new current floor arrives', () => {
+  const { context, route } = createMap();
+  route.remoteFloorId = '1';
+  route.requiresEntry = false;
+  context.window.setIndoorNavigation(route, { 1: 'floor-1' });
+  assert.equal(context.indoorOverlay._image.src, 'floor-1');
+  context.window.setIndoorFloor('2');
+  assert.equal(context.indoorOverlay, null);
+  context.window.setIndoorNavigation(route, {});
+  assert.equal(context.indoorFloorId, '2');
+  assert.equal(context.indoorOverlay, null);
+  const floor2 = { ...route.floors[0], id: '2', label: 'Floor 2' };
+  context.window.setIndoorNavigation({ ...route, remoteFloorId: '2', startFloorId: '2', floors: [floor2] }, { 2: 'floor-2' });
+  assert.equal(context.indoorFloorId, '2');
+  assert.equal(context.indoorOverlay._image.src, 'floor-2');
+});
+
 test('a detected elevator ride switches the visible floor plan to floor five', async () => {
   const { context, route } = createMap();
-  const recorded = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/data/unity-hall-route-points.json'), 'utf8')).pressureProfile;
+  const recorded = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/unity-pressure-profile.json'), 'utf8')).pressureProfile;
   route.floors = recorded.floors.map(floor => ({ ...route.floors[0], id: floor.floorId }));
   route.entryFloorId = 'floor-1';
   route.destinationFloorId = 'floor-5';
@@ -302,6 +320,8 @@ test('a detected elevator ride switches the visible floor plan to floor five', a
   const changes = [];
   const effectContext = {
     route: { indoor: route }, indoorNavigationActiveRef: { current: true },
+    setActiveIndoorFloor() {},
+    setNeedsManualFloor() {},
     indoorFloorRef: { current: 'floor-1' }, indoorPositionCallbackRef: { current: (_active, floor) => changes.push(floor) },
     currentPositionRef: { current: { latitude: 1, longitude: 1 } }, indoorPreferencesRef: { current: {} },
     getIndoorFloorRouteGeometry: () => [],

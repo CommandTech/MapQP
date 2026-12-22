@@ -217,6 +217,7 @@
     var indoorTraversedLines = [];
     var indoorRouteKey = null;
     var indoorFloorId = null;
+    var indoorPendingFloorId = null;
     var indoorOverlayActivated = false;
     var indoorInitialFitPending = false;
     var indoorZoomActive = false;
@@ -859,6 +860,7 @@
       indoorOverlayActivated = false;
       indoorInitialFitPending = false;
       indoorFloorId = null;
+      indoorPendingFloorId = null;
       removeIndoorOverlay();
       setIndoorZoomMode(false);
       removeIndoorRouteLines();
@@ -921,6 +923,7 @@
         indoorOverlayActivated = false;
         indoorInitialFitPending = false;
         indoorFloorId = null;
+        indoorPendingFloorId = null;
         removeIndoorOverlay();
         setIndoorZoomMode(false);
         removeIndoorRouteLines();
@@ -937,6 +940,7 @@
         indoorOverlayActivated = false;
         indoorInitialFitPending = false;
         indoorFloorId = null;
+        indoorPendingFloorId = null;
         removeIndoorOverlay();
         setIndoorZoomMode(false);
         removeIndoorRouteLines();
@@ -945,9 +949,14 @@
         return;
       }
 
-      if (!indoorFloorId || !indoorRouteData.floors.some(function(floor) {
+      if (indoorPendingFloorId && indoorRouteData.remoteFloorId) {
+        indoorFloorId = indoorPendingFloorId;
+        if (indoorRouteData.floors.some(function(floor) { return floor.id === indoorPendingFloorId; })) {
+          indoorPendingFloorId = null;
+        }
+      } else if (!indoorFloorId || !indoorRouteData.floors.some(function(floor) {
         return floor.id === indoorFloorId;
-      })) indoorFloorId = indoorRouteData.entryFloorId;
+      })) indoorFloorId = indoorRouteData.startFloorId || indoorRouteData.entryFloorId;
 
       var user = marker && marker.getLatLng();
       if (user) refreshIndoorOverlay(user.lat, user.lng);
@@ -956,10 +965,21 @@
     };
 
     window.setIndoorFloor = function(floorId, floorGeometry) {
-      if (!indoorRouteData || !indoorOverlayActivated ||
-          !indoorRouteData.floors.some(function(floor) {
-            return floor.id === floorId;
-          })) return;
+      if (!indoorRouteData || !indoorOverlayActivated) return;
+      if (!indoorRouteData.floors.some(function(floor) { return floor.id === floorId; })) {
+        if (indoorRouteData.remoteFloorId) {
+          // Do not display the previous floor while its replacement downloads.
+          indoorFloorId = floorId;
+          indoorPendingFloorId = floorId;
+          removeIndoorOverlay();
+          removeIndoorRouteLines();
+          setIndoorZoomMode(false);
+          setIndoorBaseMapTint(false);
+          setOutdoorRouteVisible(false);
+        }
+        return;
+      }
+      indoorPendingFloorId = null;
       if (floorGeometry) {
         indoorRouteData = Object.assign({}, indoorRouteData, {
           floorGeometry: floorGeometry

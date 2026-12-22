@@ -47,27 +47,12 @@ try {
 const RECENT_SEARCHES_STORAGE_KEY = "wpi_map_recent_searches";
 const SAVED_LOCATIONS_STORAGE_KEY = "wpi_map_saved_locations";
 
-function compareIndoorRoomNumbers(first: Building, second: Building) {
-  const firstNumber = first.name.match(/\d+/)?.[0];
-  const secondNumber = second.name.match(/\d+/)?.[0];
-  if (firstNumber && secondNumber) {
-    const difference = Number(firstNumber) - Number(secondNumber);
-    if (difference) return difference;
-  } else if (firstNumber) {
-    return -1;
-  } else if (secondNumber) {
-    return 1;
-  }
-  return first.name.localeCompare(second.name, undefined, {
-    numeric: true,
-    sensitivity: "base",
-  });
-}
-
 type BuildingPickerProps = {
   buildings: Building[];
   value: string;
   onChange: (buildingId: string) => void;
+  roomCatalogStatus: "loading" | "ready" | "unavailable";
+  onRetryRoomCatalog: () => void;
   onCancel: () => void;
   placeholder: string;
   accessibilityControls?: boolean;
@@ -83,6 +68,8 @@ export default React.memo(function BuildingPicker({
   buildings,
   value,
   onChange,
+  roomCatalogStatus,
+  onRetryRoomCatalog,
   onCancel,
   placeholder,
   accessibilityControls = false,
@@ -138,8 +125,6 @@ export default React.memo(function BuildingPicker({
   const [isOpen, setIsOpen] = useState(false);
   const [isBuildingSelectorOpen, setIsBuildingSelectorOpen] =
     useState(false);
-  const [selectedBuildingForRooms, setSelectedBuildingForRooms] = useState<Building | null>(null);
-  const [roomQuery, setRoomQuery] = useState("");
   const [isInputFocused, setIsInputFocused] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [showSavedOnly, setShowSavedOnly] = useState(false);
@@ -160,8 +145,6 @@ export default React.memo(function BuildingPicker({
   useEffect(() => {
     // Android does not deliver Modal.onDismiss.
     if (Platform.OS !== "ios" && !isBuildingSelectorOpen) {
-      setSelectedBuildingForRooms(null);
-      setRoomQuery("");
       onPickerTransition?.(true);
     }
   }, [isBuildingSelectorOpen, onPickerTransition]);
@@ -171,8 +154,6 @@ export default React.memo(function BuildingPicker({
     // iOS keeps Modal content mounted during dismissal. Reset only after the
     // native transition is finished, without changing its outgoing title/list.
     setShowSavedOnly(false);
-    setSelectedBuildingForRooms(null);
-    setRoomQuery("");
     const buildingId = pendingModalSelection.current;
     pendingModalSelection.current = null;
     onPickerTransition?.(true);
@@ -231,25 +212,13 @@ export default React.memo(function BuildingPicker({
     []
   );
 
-  const selectBuilding = useCallback(
+  const commitBuildingSelection = useCallback(
     (building: Building) => {
       if (blurTimeoutRef.current) {
         clearTimeout(blurTimeoutRef.current);
       }
 
       Keyboard.dismiss();
-      if (building.indoorRooms?.length) {
-        setIsOpen(false);
-        setShowSavedOnly(false);
-        setSelectedBuildingForRooms(building);
-        setRoomQuery("");
-        if (!isBuildingSelectorOpen) {
-          onPickerTransition?.(false);
-          setIsBuildingSelectorOpen(true);
-        }
-        return;
-      }
-
       // iOS restores the modal launcher's accessibility focus at dismissal.
       // Start navigation afterward instead of racing the modal's focus restoration.
       const waitForModalDismissal = Platform.OS === "ios" && isBuildingSelectorOpen;
@@ -271,6 +240,10 @@ export default React.memo(function BuildingPicker({
     },
     [onChange, saveRecentSearch, isBuildingSelectorOpen, onPickerTransition]
   );
+
+  const selectBuilding = useCallback((building: Building) => {
+    commitBuildingSelection(building);
+  }, [commitBuildingSelection]);
 
   const voiceCommandHandled = useRef(false);
   const voiceSession = useRef({ generation: 0, phase: "idle" as "idle" | "starting" | "listening" | "stopping", focused: false });
@@ -574,18 +547,16 @@ export default React.memo(function BuildingPicker({
   };
 
   const matchingBuildings = searchDestinations(buildings, query);
-  const matchingRooms = (selectedBuildingForRooms?.indoorRooms ?? []).filter((room) =>
-    `${room.name} ${room.indoorFloor ?? ""}`.toLowerCase().includes(roomQuery.trim().toLowerCase())
-  ).sort(compareIndoorRoomNumbers);
-  const matchingRoomGroups = new Map<string, Building[]>();
-  matchingRooms.forEach((room) => {
-    const floor = room.indoorFloor ?? "Other";
-    const rooms = matchingRoomGroups.get(floor);
-    if (rooms) {
-      rooms.push(room);
-    } else {
-      matchingRoomGroups.set(floor, [room]);
-    }
+  const parentsById = new Map(availableBuildings.map((building) => [building.id, building]));
+  const chooserDestinations = [...buildings].sort((a, b) => {
+    const aParent = parentsById.get(a.indoorBuildingId ?? "") ?? a;
+    const bParent = parentsById.get(b.indoorBuildingId ?? "") ?? b;
+    const parentOrder = aParent.name.localeCompare(bParent.name, undefined, { numeric: true, sensitivity: "base" }) ||
+      aParent.id.localeCompare(bParent.id);
+    if (parentOrder) return parentOrder;
+    if (a.id === aParent.id) return b.id === bParent.id ? 0 : -1;
+    if (b.id === bParent.id) return 1;
+    return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" });
   });
 
   const renderBuildingRow = (
@@ -639,14 +610,6 @@ export default React.memo(function BuildingPicker({
               style={{ marginRight: 6 }}
             />
           )}
-          {building.indoorRooms?.length ? (
-            <Ionicons
-              name="chevron-forward"
-              size={20}
-              color={presentation.color(vision.color("#666", "iconColor"), "icon")}
-              style={{ marginRight: 6 }}
-            />
-          ) : null}
         </TouchableOpacity>
 
         <TouchableOpacity
@@ -756,8 +719,6 @@ export default React.memo(function BuildingPicker({
             style={styles.secondaryControl}
             onPress={() => {
               setShowSavedOnly(true);
-              setSelectedBuildingForRooms(null);
-              setRoomQuery("");
               onPickerTransition?.(false);
               setIsBuildingSelectorOpen(true);
             }}
@@ -1003,6 +964,12 @@ export default React.memo(function BuildingPicker({
         </View>
       )}
 
+      {isInputFocused && !value && roomCatalogStatus === "unavailable" && (
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Retry loading room search"
+          onPress={onRetryRoomCatalog} style={{ padding: 8 }}>
+          <Text style={[accessibleText, { fontSize: 14 * fontSize }]}>Some room choices are unavailable. Tap to retry.</Text>
+        </TouchableOpacity>
+      )}
       {isInputFocused && !value && (
         <TouchableOpacity
           style={[styles.buildingSelectorButton, increasedContrast && { borderColor: presentation.color(vision.color("#444", "borderColor"), "outline"), borderWidth: 2 }]}
@@ -1010,8 +977,6 @@ export default React.memo(function BuildingPicker({
             Keyboard.dismiss();
             setIsOpen(false);
             setShowSavedOnly(false);
-            setSelectedBuildingForRooms(null);
-            setRoomQuery("");
             onPickerTransition?.(false);
             setIsBuildingSelectorOpen(true);
           }}
@@ -1143,37 +1108,10 @@ export default React.memo(function BuildingPicker({
         animationType={
           reduceMotionEnabled ? "none" : "slide"
         }
-        onRequestClose={() => {
-          if (selectedBuildingForRooms) {
-            setSelectedBuildingForRooms(null);
-            setRoomQuery("");
-            setShowSavedOnly(false);
-          } else {
-            setIsBuildingSelectorOpen(false);
-          }
-        }}
+        onRequestClose={() => setIsBuildingSelectorOpen(false)}
       >
         <View style={styles.selectorModal}>
           <View style={styles.selectorHeader}>
-            {selectedBuildingForRooms && (
-              <TouchableOpacity
-                style={styles.selectorBackButton}
-                accessibilityRole="button"
-                accessibilityLabel="Back to building options"
-                onPress={() => {
-                  setSelectedBuildingForRooms(null);
-                  setRoomQuery("");
-                  setShowSavedOnly(false);
-                }}
-              >
-                <Ionicons
-                  name="arrow-back"
-                  size={24}
-                  color={presentation.color(vision.color("#1d5962", "iconColor"), "accent")}
-                />
-                <Text style={[styles.selectorBackText, accessibleAccentText]}>Back</Text>
-              </TouchableOpacity>
-            )}
             <Text key={`picker-text-12-${fontSize}-${systemFontScale}`}
               maxFontSizeMultiplier={2.5}
               accessibilityRole="header"
@@ -1183,11 +1121,7 @@ export default React.memo(function BuildingPicker({
                 accessibleAccentText,
               ]}
             >
-              {selectedBuildingForRooms
-                ? `Rooms in ${selectedBuildingForRooms.name}`
-                : showSavedOnly
-                  ? "Saved Locations"
-                  : "Choose a building"}
+              {showSavedOnly ? "Saved Locations" : "Choose a destination"}
             </Text>
 
             <TouchableOpacity
@@ -1214,8 +1148,7 @@ export default React.memo(function BuildingPicker({
             </TouchableOpacity>
           </View>
 
-          {!selectedBuildingForRooms && (
-            <View style={styles.modalTabs} accessibilityRole="tablist">
+          <View style={styles.modalTabs} accessibilityRole="tablist">
               <TouchableOpacity
                 style={[
                   styles.modalTab,
@@ -1272,77 +1205,17 @@ export default React.memo(function BuildingPicker({
                   Saved ({savedBuildings.length})
                 </Text>
               </TouchableOpacity>
-            </View>
-          )}
+          </View>
 
-          {selectedBuildingForRooms && (
-            <TextInput
-              style={[
-                styles.roomSearchInput,
-                {
-                  color: presentation.color(vision.color("#333", "color"), "text"),
-                  borderColor: presentation.color(vision.color("#888", "borderColor"), "outline"),
-                },
-              ]}
-              value={roomQuery}
-              onChangeText={setRoomQuery}
-              placeholder={`Search ${selectedBuildingForRooms.name} rooms`}
-              placeholderTextColor={presentation.color(vision.color("#666", "placeholderColor"), "secondary")}
-              accessibilityLabel={`Search ${selectedBuildingForRooms.name} rooms`}
-              returnKeyType="search"
-              maxFontSizeMultiplier={2.5}
-            />
-          )}
           <ScrollView
             contentContainerStyle={styles.selectorList}
             keyboardShouldPersistTaps="always"
           >
-            {selectedBuildingForRooms
-              ? Array.from(matchingRoomGroups.entries())
-                .sort(([floorA], [floorB]) => floorA.localeCompare(floorB, undefined, { numeric: true }))
-                .map(([floor, rooms]) => (
-                <View key={floor}>
-                  <Text
-                    accessibilityRole="header"
-                    style={[
-                      styles.roomFloorHeader,
-                      {
-                        fontSize: 17 * fontSize,
-                        backgroundColor: presentation.color(vision.color("#e8f4f5", "backgroundColor"), "selected"),
-                        borderLeftColor: presentation.color(vision.color("#1d5962", "borderLeftColor"), "accent"),
-                      },
-                      accessibleAccentText,
-                    ]}
-                  >
-                    {floor}
-                  </Text>
-                  {rooms.map((building) =>
-                    renderBuildingRow(building, value === building.id)
-                  )}
-                </View>
-              ))
-              : (showSavedOnly ? savedBuildings : availableBuildings).map((building) =>
-                renderBuildingRow(building, value === building.id)
-              )}
-
-            {selectedBuildingForRooms && matchingRooms.length === 0 && (
-              <View style={styles.emptyState}>
-                <Text key={`picker-text-16-${fontSize}-${systemFontScale}`}
-                  maxFontSizeMultiplier={2.5}
-                  style={[
-                    styles.emptyStateText,
-                    { fontSize: 15 * fontSize },
-                    accessibleText,
-                  ]}
-                >
-                  No rooms match your search.
-                </Text>
-              </View>
+            {(showSavedOnly ? savedBuildings : chooserDestinations).map((building) =>
+              renderBuildingRow(building, value === building.id)
             )}
 
-            {showSavedOnly &&
-              !selectedBuildingForRooms &&
-              savedBuildings.length === 0 && (
+            {showSavedOnly && savedBuildings.length === 0 && (
                 <View style={styles.emptyState}>
                   <Text key={`picker-text-17-${fontSize}-${systemFontScale}`}
                     maxFontSizeMultiplier={2.5}
@@ -1613,33 +1486,6 @@ const baseStyles = StyleSheet.create({
     fontWeight: "700",
     color: "#1d5962",
     paddingRight: 12,
-  },
-  selectorBackButton: {
-    minWidth: 72,
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
-    marginRight: 8,
-  },
-  selectorBackText: { fontSize: 14, fontWeight: "600" },
-  roomSearchInput: {
-    minHeight: 48,
-    marginHorizontal: 16,
-    marginVertical: 12,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderRadius: 8,
-    fontSize: 16,
-  },
-  roomFloorHeader: {
-    marginTop: 28,
-    marginBottom: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderLeftWidth: 4,
-    fontWeight: "700",
   },
   selectorClose: {
     fontSize: 22,
